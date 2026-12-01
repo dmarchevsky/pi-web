@@ -5,7 +5,8 @@ name: Fork release
 # Version: <upstream package.json version>+dm.<N> (semver build metadata), set
 # in the CI workspace only (package.json in git keeps upstream's version, so
 # syncs never conflict).
-# Tag: dm-v<version>, outside upstream's v* tags and their publish.yml.
+# Tag: v<version>, e.g. v0.18.0+dm.1. The +dm.N keeps it apart from upstream's
+# plain v* tags; publish.yml is disabled in this fork.
 # Asset: agegr-pi-web-<upstream>_dm.<N>.tgz (GitHub renames a "+" in asset names).
 # See docs/fork-release.md.
 
@@ -44,19 +45,20 @@ jobs:
       - name: Compute the fork version
         id: version
         run: |
-          existing=$(git tag --points-at HEAD -l 'dm-v*' | head -n1)
+          # Fork tags only: v<x.y.z>+dm.<N>, or the older dm-v<x.y.z>[-+]dm.<N>.
+          existing=$(git tag --points-at HEAD | grep -E '^(dm-)?v[0-9]+\.[0-9]+\.[0-9]+[-+]dm\.[0-9]+$' | head -n1)
           if [ -n "$existing" ]; then
             echo "::notice::$SHA is already released as $existing"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base=$(node -p "require('./package.json').version")
-          # N continues past the older <base>-dm.<N> tags too.
-          last=$(git tag -l 'dm-v*' | grep -E "^dm-v${base//./\\.}[-+]dm\.[0-9]+$" | sed -E 's/.*dm\.([0-9]+)$/\1/' | sort -n | tail -n1)
+          # N continues past the older dm-v<base>[-+]dm.<N> tags too.
+          last=$(git tag -l | grep -E "^(dm-)?v${base//./\\.}[-+]dm\.[0-9]+$" | sed -E 's/.*dm\.([0-9]+)$/\1/' | sort -n | tail -n1)
           n=$(( ${last:-0} + 1 ))
           version="${base}+dm.${n}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=dm-v$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "Releasing $version from $SHA"
 
