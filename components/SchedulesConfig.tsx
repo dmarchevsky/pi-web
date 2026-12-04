@@ -10,6 +10,7 @@ import type { ModelsData } from "@/lib/models-cache";
 import { getLastSettingsSelection, setLastSettingsSelection } from "@/lib/settings-navigation";
 import { THINKING_LEVELS } from "@/lib/thinking-levels";
 import { formatDuration, normalizeScheduleSpec, parseDuration, upcomingRunTimes } from "@/lib/schedule-time";
+import { describeCron } from "@/lib/schedule-cron-text";
 import type { ScheduleJobView, ScheduleRun, SchedulesResponse, ScheduleSpec } from "@/lib/schedule-types";
 import type { SessionInfo } from "@/lib/types";
 import { ModelSelector } from "./ModelSelector";
@@ -177,7 +178,7 @@ export function SchedulesConfig({
   onClose: () => void;
   onOpenSession?: (session: SessionInfo) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const isMobile = useIsMobile();
   const [data, setData] = useState<SchedulesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -261,6 +262,10 @@ export function SchedulesConfig({
     name: model.name,
   })), [models]);
 
+  const cronText = useMemo(
+    () => (draft.type === "cron" ? describeCron(draft.cron, locale, t) : null),
+    [draft.type, draft.cron, locale, t],
+  );
   const preview = useMemo(() => {
     try {
       const spec = normalizeScheduleSpec(scheduleOf(draft), now, { allowPastOnce: !creating });
@@ -464,6 +469,7 @@ export function SchedulesConfig({
                     {draft.type === "cron" && (
                       <>
                         <input aria-label={t("schedules.type.cron")} value={draft.cron} disabled={busy} onChange={(event) => update("cron", event.target.value)} style={{ ...inputStyle, fontFamily: "var(--font-mono)" }} />
+                        {cronText && <span style={{ ...hintStyle, color: "var(--text-muted)" }}>{cronText}</span>}
                         <span style={hintStyle}>{t("schedules.cronHint", { tz: data?.timeZone ?? "" })}</span>
                       </>
                     )}
