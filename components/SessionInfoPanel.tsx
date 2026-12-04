@@ -4,6 +4,7 @@ import type { SessionStatsInfo } from "@/lib/pi-types";
 import { formatActiveDuration, formatCompactCount } from "@/lib/session-stats-format";
 import type { SessionInfo } from "@/lib/types";
 import { ContextUsageSection, type ContextBreakdownState } from "./ContextUsageSection";
+import { SessionPriorityControl } from "./SessionPriorityControl";
 
 import type { MessageKey, Translate } from "@/lib/i18n/types";
 
@@ -33,6 +34,8 @@ export function SessionInfoPanel(props: Props) {
     contextBreakdown, contextBreakdownOpen, onToggleContextBreakdown, onRefreshContextBreakdown,
     translate, locale, isMobile, sessionStats,
   } = props;
+  // A transient (unsaved) session has no file yet: no label or priority to show.
+  const priorityId = props.selectedSession && !props.selectedSession.transient ? props.selectedSession.id : null;
   return (
     <div className="session-info-popover" style={{
       background: "var(--bg-panel)",
@@ -43,6 +46,18 @@ export function SessionInfoPanel(props: Props) {
       {sessionStats ? <SessionStatsSections {...props} sessionStats={sessionStats} /> : (
         <div style={{ fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
           {translate("session.load")}
+        </div>
+      )}
+      {priorityId && (
+        <div style={{
+          fontSize: 12,
+          lineHeight: 1.5,
+          fontFamily: "var(--font-mono)",
+          paddingTop: 12,
+          marginTop: 12,
+          borderTop: "1px solid var(--border)",
+        }}>
+          <SessionPriorityControl key={priorityId} sessionId={priorityId} translate={translate} />
         </div>
       )}
       <div style={{
