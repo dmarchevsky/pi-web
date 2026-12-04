@@ -44,6 +44,13 @@ Every write in this process calls the `onSchedulesChanged` listeners, which live
 
 `schedule_prompt` belongs to the inline extension `pi-web-schedules`. It is scoped to the session's cwd, and `target` defaults to this session. Any other extension that registers `schedule_prompt`, such as pi-schedule-prompt from the user's packages, is left out of pi-web sessions along with its conflict errors. This is the same pattern `preferPiWebSubagentExtension` uses for `pi-subagents`. Without it, the extension's own timers would fire the same jobs a second time.
 
+## start_session
+
+`lib/start-session-tool.ts`, registered by the same extension, so the Scheduled prompts switch covers it too. It lets a scheduled check hand each item it finds (a new Jira ticket, say) to a sidebar session of its own, in the same workspace, and go on without waiting.
+- It starts the session through `startWorkspaceSession()` (the same path a new-session run takes), names it, sends the prompt, and returns. A running session never idles out, so nothing holds it.
+- A name already used by a session of the workspace (case-insensitive, saved or live) is refused, so a later check that sees the same item doesn't start it twice. The agent is told to put the item's key in the name.
+- Names being started are also kept in-process for a minute, so parallel calls see each other before pi writes the file (it waits for the first reply).
+
 ## Switch
 
 Settings › General › Fork features › Scheduled prompts (`lib/fork-features.ts`). When it is off:

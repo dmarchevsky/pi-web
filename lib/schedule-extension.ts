@@ -6,6 +6,7 @@ import {
   type LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import { errorMessage } from "./errors";
+import { registerStartSessionTool } from "./start-session-tool";
 import {
   addSchedule,
   createScheduleJob,
@@ -175,6 +176,8 @@ export function createScheduleExtension(): InlineExtension {
           }
         },
       }));
+      // Hands a task to a session of its own, e.g. each new ticket a scheduled check finds.
+      registerStartSessionTool(pi);
     },
   };
 }
