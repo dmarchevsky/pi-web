@@ -2,6 +2,24 @@
 
 This fork builds its own releases with `.github/workflows/fork-release.yml`. Upstream's npm and Docker publishing (`publish.yml`) and its demo site (`demo-pages.yml`) are turned off in this fork's Actions settings.
 
+## Fork features
+
+What this fork adds to upstream pi-web. Each release's notes copy the lines whose `since` tag the build contains, so add a line here in the commit that adds a feature, with the tag its first build will get (`v<upstream>+dm.<N>`, the next N).
+
+- **Context usage map** (since `dm-v0.15.0-dm.1`): Session Info's dropdown ends with a folded map of what the next request carries (system prompt, instruction files, skills, tools, messages), with per-category previews; a port of pi-context-view's usage view. See [sessions.md](agents/sessions.md).
+- **Scheduled prompts** (since `v0.21.0+dm.1`): Settings › Schedules (and the top bar's Schedules button) runs prompts on cron, interval or one-time schedules, per workspace, in an existing session or a new session each run, from the server even with no page open; the agent can schedule through the `schedule_prompt` tool. See [schedules.md](agents/schedules.md).
+- **ollamaMQ session label and priority** (since `v0.21.0+dm.2`): the pi-session extension built in: `x-session-id`, `x-session-name` and `x-session-priority` on every provider request, `/prio`, and a priority control in Session info. See [session-priority.md](agents/session-priority.md).
+
+## Release notes
+
+`scripts/fork-release-notes.mjs <tag> <sha>` writes them, in CI and locally:
+
+- **What's new in this build:** the fork's own non-merge commits since the previous fork tag, grouped by Conventional Commit type, each with its subject and the first paragraph of its body. Upstream's commits are left out (anything reachable from upstream's `main`). So write fork commit messages for a reader of the release: the subject says what changed, the first paragraph why it matters.
+- **Upstream:** the base version, and whether it moved since the previous build.
+- **Fork features in this build:** from the list above.
+
+To rewrite an older release's notes: `node scripts/fork-release-notes.mjs <tag> $(git rev-list -n1 <tag>) > notes.md`, edit, then `gh release edit <tag> -R dmarchevsky/pi-web --notes-file notes.md`.
+
 ## How a release happens
 
 1. Push to `main`, for example after merging a branch or syncing upstream.

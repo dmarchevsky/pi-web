@@ -91,23 +91,11 @@ jobs:
         run: |
           repo="$GITHUB_REPOSITORY"
           asset="agegr-pi-web-${VERSION/+/_}.tgz"
-          cat > notes.md <<EOF
-          Fork build of upstream pi-web ${VERSION%+dm.*} at \`${SHA:0:7}\`.
-
-          Install:
-
-          \`\`\`bash
-          npm install -g https://github.com/$repo/releases/download/${TAG/+/%2B}/$asset
-          \`\`\`
-
-          Latest fork build: \`npm install -g https://github.com/$repo/releases/latest/download/pi-web.tgz\`
-
-          Do not run \`pi-web update\`: it installs upstream \`@agegr/pi-web@latest\` from npm.
-          EOF
+          # What changed: the fork's commits since the previous fork tag (docs/fork-release.md).
+          node scripts/fork-release-notes.mjs "$TAG" "$SHA" > notes.md
           gh release create "$TAG" "$asset" pi-web.tgz \
             --repo "$repo" \
             --target "$SHA" \
             --title "$TAG" \
             --notes-file notes.md \
-            --generate-notes \
             --latest
