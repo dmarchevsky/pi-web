@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { existsSync } from "node:fs";
 import { errorMessage } from "./errors";
 import { isForkFeatureEnabled, onForkFeaturesChanged } from "./fork-features";
@@ -285,7 +286,31 @@ export class Scheduler {
   }
 }
 
-/** The real session plumbing; rpc-manager is imported on first use, not when the server boots. */
+/**
+ * A new session in `cwd`, not yet prompted, as POST /api/agent/new starts one: a new-session
+ * run's, or start_session's. rpc-manager is imported on first use, not when the server boots.
+ */
+export async function startWorkspaceSession(
+  cwd: string,
+  options: { provider?: string; modelId?: string; thinkingLevel?: ThinkingLevel } = {},
+): Promise<ScheduledSession> {
+  if (!existsSync(cwd)) throw new Error(`The folder ${cwd} does not exist`);
+  const [{ startRpcSession }, { allowFileRoot }, { invalidateSessionListCache }] = await Promise.all([
+    import("./rpc-manager"),
+    import("./file-access"),
+    import("./session-reader"),
+  ]);
+  // A one-time key, as POST /api/agent/new uses: concurrent starts sharing one coalesce.
+  const { session } = await startRpcSession(`__new__${randomUUID()}`, "", cwd, {
+    ...(options.provider && options.modelId ? { initialModel: { provider: options.provider, modelId: options.modelId } } : {}),
+    ...(options.thinkingLevel ? { thinkingLevel: options.thinkingLevel } : {}),
+  });
+  allowFileRoot(cwd);
+  invalidateSessionListCache();
+  return session;
+}
+
+/** The real session plumbing. */
 export function createDefaultSchedulerDeps(): SchedulerDeps {
   return {
     now: () => Date.now(),
@@ -297,21 +322,11 @@ export function createDefaultSchedulerDeps(): SchedulerDeps {
     },
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
     async startNewSession(job) {
-      if (!existsSync(job.cwd)) throw new Error(`The folder ${job.cwd} does not exist`);
-      const [{ startRpcSession }, { allowFileRoot }, { invalidateSessionListCache }] = await Promise.all([
-        import("./rpc-manager"),
-        import("./file-access"),
-        import("./session-reader"),
-      ]);
       const target = job.target.mode === "new" ? job.target : undefined;
-      // A one-time key, as POST /api/agent/new uses: concurrent starts sharing one coalesce.
-      const { session } = await startRpcSession(`__new__${randomUUID()}`, "", job.cwd, {
-        ...(target?.provider && target.modelId ? { initialModel: { provider: target.provider, modelId: target.modelId } } : {}),
+      return startWorkspaceSession(job.cwd, {
+        ...(target?.provider && target.modelId ? { provider: target.provider, modelId: target.modelId } : {}),
         ...(target?.thinkingLevel ? { thinkingLevel: target.thinkingLevel } : {}),
       });
-      allowFileRoot(job.cwd);
-      invalidateSessionListCache();
-      return session;
     },
     async openSession(sessionId) {
       const [{ getRpcSession, startRpcSession }, { resolveSessionPath }] = await Promise.all([
