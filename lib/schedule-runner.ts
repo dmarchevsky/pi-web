@@ -1,0 +1,325 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { errorMessage } from "./errors";
+import { registerSessionLivenessProvider } from "./session-liveness";
+import {
+  markInterruptedRuns,
+  onSchedulesChanged,
+  readSchedules,
+  recordScheduleRun,
+  updateScheduleRun,
+} from "./schedule-store";
+import { nextRunTime } from "./schedule-time";
+import { scheduledSessionName, type ScheduleJob, type ScheduleRunStatus } from "./schedule-types";
+
+// The server's scheduler for scheduled prompts (docs/agents/schedules.md). One
+// per process, on globalThis: it arms a timer per enabled job, re-arms after
+// every change to the schedules file, and runs each prompt through a regular
+// pi-web session wrapper, so a run streams, shows as running in the sidebar and
+// notifies like one the user started. Sessions it drives are held open through
+// the session liveness registry instead of idling out.
+
+/** The part of a session wrapper (`AgentSessionWrapper`) a run needs. */
+export interface ScheduledSession {
+  readonly sessionId: string;
+  isAlive(): boolean;
+  isRunning(): boolean;
+  send(command: Record<string, unknown>): Promise<unknown>;
+  onEvent(listener: (event: { type: string }) => void): () => void;
+}
+
+export interface SchedulerDeps {
+  now(): number;
+  setTimer(callback: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+  /** A new session in the job's cwd, with the job's model; not yet prompted. */
+  startNewSession(job: ScheduleJob): Promise<ScheduledSession>;
+  /** The live wrapper of an existing session, opened when needed; null when the session is gone. */
+  openSession(sessionId: string): Promise<ScheduledSession | null>;
+  /** Keeps a session from idling out until the returned release is called. */
+  holdSession(sessionId: string): () => void;
+  /** The schedules file; the default one when undefined. */
+  storePath?: string;
+}
+
+// Node's timers overflow above a signed 32-bit delay; a later job re-arms on the way.
+const MAX_TIMER_MS = 2_147_483_647;
+// The events say when a run may have ended; this catches anything they miss.
+const RUN_POLL_MS = 15_000;
+const SESSION_GONE_ERROR = "The target session no longer exists";
+
+interface ActiveRun {
+  runId: string;
+  session?: ScheduledSession;
+  error?: string;
+  release?: () => void;
+}
+
+export class Scheduler {
+  private readonly timers = new Map<string, unknown>();
+  private readonly active = new Map<string, ActiveRun>();
+  private readonly held = new Map<string, () => void>();
+  private unsubscribe: (() => void) | null = null;
+  private started = false;
+
+  constructor(private readonly deps: SchedulerDeps) {}
+
+  /** Marks runs the previous process left running as interrupted, then arms every job. */
+  async start(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    this.unsubscribe = onSchedulesChanged(() => this.sync());
+    try {
+      await markInterruptedRuns(this.deps.now(), this.deps.storePath);
+    } catch (error) {
+      console.error("[pi-web] could not mark interrupted scheduled runs:", errorMessage(error));
+    }
+    this.sync();
+  }
+
+  /** Clears every timer and hold; runs in progress keep going unwatched. */
+  stop(): void {
+    this.started = false;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    for (const handle of this.timers.values()) this.deps.clearTimer(handle);
+    this.timers.clear();
+    for (const release of this.held.values()) release();
+    this.held.clear();
+  }
+
+  isJobRunning(jobId: string): boolean {
+    return this.active.has(jobId);
+  }
+
+  /** Re-reads the jobs and re-arms every timer. */
+  sync(): void {
+    if (!this.started) return;
+    const jobs = readSchedules(this.deps.storePath);
+    for (const handle of this.timers.values()) this.deps.clearTimer(handle);
+    this.timers.clear();
+    for (const job of jobs) this.arm(job);
+    this.syncHolds(jobs);
+  }
+
+  private arm(job: ScheduleJob): void {
+    const now = this.deps.now();
+    const due = nextRunTime(job, now);
+    if (due === null) return;
+    const delay = Math.max(0, due - now);
+    const handle = this.deps.setTimer(() => {
+      this.timers.delete(job.id);
+      if (delay > MAX_TIMER_MS) {
+        const current = readSchedules(this.deps.storePath).find((candidate) => candidate.id === job.id);
+        if (current) this.arm(current);
+        return;
+      }
+      void this.fire(job.id);
+    }, Math.min(delay, MAX_TIMER_MS));
+    this.timers.set(job.id, handle);
+  }
+
+  /**
+   * Sessions held open: the target of every enabled session-mode job, so it
+   * stays loaded between runs, and every session a run is still using.
+   */
+  private syncHolds(jobs: readonly ScheduleJob[] = readSchedules(this.deps.storePath)): void {
+    const wanted = new Set<string>();
+    for (const job of jobs) {
+      if (job.enabled && job.target.mode === "session") wanted.add(job.target.sessionId);
+    }
+    for (const run of this.active.values()) {
+      if (run.session) wanted.add(run.session.sessionId);
+    }
+    for (const [sessionId, release] of this.held) {
+      if (wanted.has(sessionId)) continue;
+      release();
+      this.held.delete(sessionId);
+    }
+    for (const sessionId of wanted) {
+      if (this.held.has(sessionId)) continue;
+      try {
+        this.held.set(sessionId, this.deps.holdSession(sessionId));
+      } catch (error) {
+        console.error("[pi-web] could not hold a scheduled session open:", errorMessage(error));
+      }
+    }
+  }
+
+  /** Runs the job now, whatever its schedule says, unless a run of it is still going. */
+  async runNow(jobId: string): Promise<void> {
+    await this.fire(jobId, { manual: true });
+  }
+
+  private async fire(jobId: string, options: { manual?: boolean } = {}): Promise<void> {
+    const job = readSchedules(this.deps.storePath).find((candidate) => candidate.id === jobId);
+    if (!job || (!job.enabled && !options.manual)) return;
+    const at = new Date(this.deps.now()).toISOString();
+    const runId = randomUUID();
+    if (this.active.has(jobId)) {
+      // Still at the previous run: this slot is skipped, not queued.
+      await this.record(job.id, { id: runId, at, status: "skipped", error: "The previous run was still going" }, { countRun: false });
+      if (options.manual) throw new Error("The previous run is still going");
+      return;
+    }
+    const run: ActiveRun = { runId };
+    this.active.set(jobId, run);
+    // A one-shot is spent once it fires, even if the run fails.
+    const spent = job.schedule.type === "once" && !options.manual;
+    if (!await this.record(job.id, { id: runId, at, status: "running" }, { countRun: true, disable: spent })) {
+      this.active.delete(jobId);
+      return;
+    }
+    try {
+      const session = job.target.mode === "new"
+        ? await this.deps.startNewSession(job)
+        : await this.deps.openSession(job.target.sessionId);
+      if (!session) {
+        await this.finish(jobId, run, "error", SESSION_GONE_ERROR, { disable: true });
+        return;
+      }
+      run.session = session;
+      this.syncHolds();
+      this.watch(jobId, run, session);
+      if (job.target.mode === "new") {
+        await session.send({ type: "set_session_name", name: scheduledSessionName(job.name) });
+      }
+      await updateScheduleRun(job.id, runId, { sessionId: session.sessionId }, {}, this.deps.storePath);
+      // A busy session gets it as a follow-up, as pi-schedule-prompt delivers it.
+      await session.send({
+        type: "prompt",
+        message: job.prompt,
+        ...(session.isRunning() ? { streamingBehavior: "followUp" } : {}),
+      });
+      this.check(jobId, run);
+    } catch (error) {
+      await this.finish(jobId, run, "error", errorMessage(error));
+    }
+  }
+
+  private async record(
+    jobId: string,
+    run: { id: string; at: string; status: ScheduleRunStatus; error?: string },
+    options: { countRun: boolean; disable?: boolean },
+  ): Promise<boolean> {
+    try {
+      return await recordScheduleRun(jobId, run, options, this.deps.storePath) !== null;
+    } catch (error) {
+      console.error("[pi-web] could not record a scheduled run:", errorMessage(error));
+      return false;
+    }
+  }
+
+  private watch(jobId: string, run: ActiveRun, session: ScheduledSession): void {
+    const unsubscribe = session.onEvent((event) => {
+      const record = event as { type: string; errorMessage?: unknown; message?: { role?: unknown; stopReason?: unknown; errorMessage?: unknown } };
+      if (record.type === "prompt_error" && typeof record.errorMessage === "string") run.error = record.errorMessage;
+      if (record.type === "message_end" && record.message?.role === "assistant" && record.message.stopReason === "error") {
+        run.error = typeof record.message.errorMessage === "string" ? record.message.errorMessage : "The model returned an error";
+      }
+      if (record.type === "agent_settled" || record.type === "prompt_done" || record.type === "session_ended" || record.type === "prompt_error") {
+        // After the wrapper has finished its own bookkeeping for the event.
+        this.deps.setTimer(() => this.check(jobId, run), 0);
+      }
+    });
+    const poll = setInterval(() => this.check(jobId, run), RUN_POLL_MS);
+    poll.unref?.();
+    run.release = () => {
+      unsubscribe();
+      clearInterval(poll);
+    };
+  }
+
+  private check(jobId: string, run: ActiveRun): void {
+    if (this.active.get(jobId) !== run || !run.session) return;
+    if (run.session.isAlive() && run.session.isRunning()) return;
+    void this.finish(jobId, run, run.error ? "error" : "ok", run.error);
+  }
+
+  private async finish(
+    jobId: string,
+    run: ActiveRun,
+    status: ScheduleRunStatus,
+    error?: string,
+    options: { disable?: boolean } = {},
+  ): Promise<void> {
+    if (this.active.get(jobId) !== run) return;
+    this.active.delete(jobId);
+    run.release?.();
+    run.release = undefined;
+    try {
+      await updateScheduleRun(jobId, run.runId, {
+        status,
+        finishedAt: new Date(this.deps.now()).toISOString(),
+        ...(error ? { error } : {}),
+      }, options, this.deps.storePath);
+    } catch (cause) {
+      console.error("[pi-web] could not record a scheduled run's outcome:", errorMessage(cause));
+    }
+    // The store change re-syncs the holds; without one (a failed write) do it here.
+    this.syncHolds();
+  }
+}
+
+/** The real session plumbing; rpc-manager is imported on first use, not when the server boots. */
+export function createDefaultSchedulerDeps(): SchedulerDeps {
+  return {
+    now: () => Date.now(),
+    setTimer: (callback, ms) => {
+      const handle = setTimeout(callback, ms);
+      handle.unref?.();
+      return handle;
+    },
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    async startNewSession(job) {
+      if (!existsSync(job.cwd)) throw new Error(`The folder ${job.cwd} does not exist`);
+      const [{ startRpcSession }, { allowFileRoot }, { invalidateSessionListCache }] = await Promise.all([
+        import("./rpc-manager"),
+        import("./file-access"),
+        import("./session-reader"),
+      ]);
+      const target = job.target.mode === "new" ? job.target : undefined;
+      // A one-time key, as POST /api/agent/new uses: concurrent starts sharing one coalesce.
+      const { session } = await startRpcSession(`__new__${randomUUID()}`, "", job.cwd, {
+        ...(target?.provider && target.modelId ? { initialModel: { provider: target.provider, modelId: target.modelId } } : {}),
+        ...(target?.thinkingLevel ? { thinkingLevel: target.thinkingLevel } : {}),
+      });
+      allowFileRoot(job.cwd);
+      invalidateSessionListCache();
+      return session;
+    },
+    async openSession(sessionId) {
+      const [{ getRpcSession, startRpcSession }, { resolveSessionPath }] = await Promise.all([
+        import("./rpc-manager"),
+        import("./session-reader"),
+      ]);
+      const existing = getRpcSession(sessionId);
+      if (existing?.isAlive()) return existing;
+      const filePath = await resolveSessionPath(sessionId);
+      if (!filePath || !existsSync(filePath)) return null;
+      const { session } = await startRpcSession(sessionId, filePath, undefined);
+      return session;
+    },
+    holdSession: (sessionId) => registerSessionLivenessProvider({
+      name: "pi-web-scheduler",
+      sessionId,
+      isActive: () => true,
+    }),
+  };
+}
+
+const SCHEDULER_KEY: symbol = Symbol.for("pi-web:scheduler");
+
+/** The process's scheduler, started on first use. */
+export function getScheduler(): Scheduler {
+  const store = globalThis as Record<symbol, Scheduler | undefined>;
+  let scheduler = store[SCHEDULER_KEY];
+  if (!scheduler) {
+    scheduler = new Scheduler(createDefaultSchedulerDeps());
+    store[SCHEDULER_KEY] = scheduler;
+    void scheduler.start().catch((error) => {
+      console.error("[pi-web] the scheduler did not start:", errorMessage(error));
+    });
+  }
+  return scheduler;
+}

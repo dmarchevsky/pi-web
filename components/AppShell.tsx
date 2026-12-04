@@ -35,6 +35,7 @@ import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
 import { useTheme } from "@/hooks/useTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
+import { useScheduleSummary } from "@/hooks/useScheduleSummary";
 import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
@@ -275,6 +276,8 @@ export function AppShell() {
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  // Reloaded when Settings closes, where schedules are edited.
+  const scheduleSummary = useScheduleSummary(settingsSection === null);
   // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
@@ -2002,8 +2005,45 @@ export function AppShell() {
     </button>
   );
 
+  // Settings › Schedules (fork-only, docs/agents/schedules.md), after Tools; the badge counts
+  // the enabled schedules that will fire again. Shown without a chat too: no session needed.
+  const renderSchedulesButton = (mobile: boolean) => {
+    const label = translate("settings.schedules");
+    const badge = scheduleSummary && scheduleSummary.active + scheduleSummary.running > 0
+      ? { count: Math.max(scheduleSummary.active, scheduleSummary.running), running: scheduleSummary.running > 0 }
+      : null;
+    return (
+      <button
+        type="button"
+        onClick={() => openSettingsSection("schedules")}
+        title={label}
+        aria-label={scheduleSummary ? `${label}: ${scheduleSummary.active}` : label}
+        style={{
+          position: "relative",
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+          width: mobile ? TOP_BAR_ICON_BUTTON_SIZE : undefined,
+          height: "100%", padding: mobile ? 0 : "0 12px",
+          background: "none", border: "none",
+          borderTop: "2px solid transparent",
+          borderRight: "1px solid var(--border)",
+          cursor: "pointer", color: "var(--text-muted)",
+          flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
+        }}
+        onMouseEnter={(event) => { event.currentTarget.style.color = "var(--text)"; }}
+        onMouseLeave={(event) => { event.currentTarget.style.color = "var(--text-muted)"; }}
+        data-mobile-toolbar-action={mobile ? "schedules" : undefined}
+      >
+        <span style={{ display: "flex", color: badge ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
+          <SettingsSectionIcon section="schedules" size={mobile ? 16 : 12} strokeWidth={2} />
+        </span>
+        {!mobile && <span>{label}</span>}
+        {badge && renderAgentsBadge(badge, mobile)}
+      </button>
+    );
+  };
+
   const renderChatToolbarActions = (mobile: boolean) => {
-    if (!mobile && !showChat) return null;
+    if (!mobile && !showChat) return renderSchedulesButton(false);
     return (
       <div style={{ display: "flex", alignItems: "stretch", height: "100%" }}>
         <button
@@ -2255,6 +2295,7 @@ export function AppShell() {
           </svg>
           {!mobile && <span>{translate("tools.label")}</span>}
         </button>
+        {renderSchedulesButton(mobile)}
       </div>
     );
   };
@@ -3073,6 +3114,7 @@ export function AppShell() {
         projectTrust={projectTrust}
         onOpenTrustDialog={openProjectTrustDialog}
         onProjectTrustChanged={handleProjectTrustChanged}
+        onOpenSession={(session) => handleSelectSession(session)}
       />
     )}
     {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings › MCP asks for it. */}
