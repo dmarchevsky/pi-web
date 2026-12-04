@@ -247,6 +247,9 @@ export class Scheduler {
     this.active.delete(jobId);
     run.release?.();
     run.release = undefined;
+    // The run's session is let go now: its hold depends on the active runs, not on the record,
+    // which a reader may see before the store change's own sync gets here.
+    this.syncHolds();
     try {
       await updateScheduleRun(jobId, run.runId, {
         status,
@@ -256,8 +259,6 @@ export class Scheduler {
     } catch (cause) {
       console.error("[pi-web] could not record a scheduled run's outcome:", errorMessage(cause));
     }
-    // The store change re-syncs the holds; without one (a failed write) do it here.
-    this.syncHolds();
   }
 }
 
