@@ -8,10 +8,15 @@ import type { ScheduleSummary } from "@/lib/schedule-types";
 // (Settings closing, where jobs are edited).
 const POLL_MS = 15_000;
 
-export function useScheduleSummary(refreshKey: unknown): ScheduleSummary | null {
+/** `enabled`: Settings › General's Scheduled prompts switch; off, nothing is polled. */
+export function useScheduleSummary(refreshKey: unknown, enabled = true): ScheduleSummary | null {
   const [summary, setSummary] = useState<ScheduleSummary | null>(null);
 
   useEffect(() => {
+    if (!enabled) {
+      setSummary(null);
+      return;
+    }
     let cancelled = false;
     let controller: AbortController | null = null;
     const load = async () => {
@@ -39,7 +44,7 @@ export function useScheduleSummary(refreshKey: unknown): ScheduleSummary | null 
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refreshKey]);
+  }, [refreshKey, enabled]);
 
   return summary;
 }

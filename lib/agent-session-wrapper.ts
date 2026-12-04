@@ -34,6 +34,7 @@ import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ModelLike, ToolInfo } from "./pi-types";
 import { computeContextUsage } from "./context-usage";
 import { getSessionPriorityHandle, parsePriority } from "./session-priority";
+import { isForkFeatureEnabled } from "./fork-features";
 import type { ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
@@ -1665,6 +1666,7 @@ export class AgentSessionWrapper {
       }
 
       case "get_context_breakdown": {
+        if (!isForkFeatureEnabled("contextMap")) throw refusal("The context usage map is turned off in Settings › General", 409);
         // Compaction replaces the messages under way; pi-context-view refuses then too.
         if (this.inner.isCompacting) return { unavailable: "compacting" };
         const usage = this.inner.getContextUsage();

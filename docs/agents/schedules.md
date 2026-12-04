@@ -43,3 +43,13 @@ Every write in this process calls the `onSchedulesChanged` listeners, which live
 ## Tool
 
 `schedule_prompt` belongs to the inline extension `pi-web-schedules`. It is scoped to the session's cwd, and `target` defaults to this session. Any other extension that registers `schedule_prompt`, such as pi-schedule-prompt from the user's packages, is left out of pi-web sessions along with its conflict errors. This is the same pattern `preferPiWebSubagentExtension` uses for `pi-subagents`. Without it, the extension's own timers would fire the same jobs a second time.
+
+## Switch
+
+Settings › General › Fork features › Scheduled prompts (`lib/fork-features.ts`). When it is off:
+- the scheduler clears its timers and target holds; a run under way finishes and lets go;
+- `runNow` and the API's POST refuse (409); `?summary=1` answers zeros;
+- the top bar button and the Settings section go away;
+- sessions started afterwards don't get `pi-web-schedules`, so `preferPiWebScheduleExtension` has nothing to prefer and an installed pi-schedule-prompt loads again.
+
+The jobs stay in their file. Switching it back on re-arms them at once through `onForkFeaturesChanged`.

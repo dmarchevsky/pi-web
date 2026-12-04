@@ -108,6 +108,7 @@ app/api/
   skills/search/route.ts           POST skills.sh search
   subagents/settings/route.ts      GET/PUT built-in subagent switch and maxConcurrent
   schedules/route.ts               GET scheduled prompts by workspace (?summary=1: active/running counts) | POST { action: add|update|remove|enable|disable|run-now, id?, job? } (fork-only)
+  fork-features/route.ts           GET/PUT { feature, enabled } the fork's feature switches (Settings › General) (fork-only)
   web-auth/route.ts                GET status | POST login | DELETE logout (browser password)
   provider-usage/query/route.ts    POST provider usage quotas
   push/config/route.ts             GET VAPID public key
