@@ -22,3 +22,7 @@ Loaded in normal sessions, side chats and scheduled runs; not in subagent childr
 ## Session info
 
 The control reads `GET /api/sessions/[id]/priority`: a live session answers from its extension's handle; any other is read from its file (`lastPriority()` and `deriveLabel()` over the branch) and never started. A session not saved yet (no file) shows nothing. Choosing a level posts `set_session_priority`, which starts the session as `/prio` would and appends the same entry.
+
+## Switch
+
+Settings › General › Fork features › ollamaMQ label and priority (`lib/fork-features.ts`). When it is off, sessions started afterwards don't get `pi-web-session-priority`, so an installed pi-session package is no longer filtered and loads itself. Session info hides the control, and `set_session_priority` refuses (no handle).

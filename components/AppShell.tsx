@@ -36,6 +36,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useScheduleSummary } from "@/hooks/useScheduleSummary";
+import { useForkFeatures } from "@/hooks/useForkFeatures";
 import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
@@ -277,7 +278,9 @@ export function AppShell() {
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   // Reloaded when Settings closes, where schedules are edited.
-  const scheduleSummary = useScheduleSummary(settingsSection === null);
+  // The fork's switches (Settings › General): a feature switched off leaves the page at once.
+  const forkFeatures = useForkFeatures();
+  const scheduleSummary = useScheduleSummary(settingsSection === null, forkFeatures.schedules);
   // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
@@ -469,8 +472,8 @@ export function AppShell() {
   const sessionPanelOpen = activeTopPanel === "session";
   const contextUsageKey = contextUsage ? `${contextUsage.tokens ?? "null"}|${contextUsage.contextWindow}` : "";
   useEffect(() => {
-    if (sessionPanelOpen && contextBreakdownOpen) loadContextBreakdown();
-  }, [sessionPanelOpen, contextBreakdownOpen, contextUsageKey, contextBreakdownLoader, loadContextBreakdown]);
+    if (sessionPanelOpen && contextBreakdownOpen && forkFeatures.contextMap) loadContextBreakdown();
+  }, [sessionPanelOpen, contextBreakdownOpen, contextUsageKey, contextBreakdownLoader, loadContextBreakdown, forkFeatures.contextMap]);
 
   useEffect(() => {
     if (!sessionHasBranches) {
@@ -2043,7 +2046,7 @@ export function AppShell() {
   };
 
   const renderChatToolbarActions = (mobile: boolean) => {
-    if (!mobile && !showChat) return renderSchedulesButton(false);
+    if (!mobile && !showChat) return forkFeatures.schedules ? renderSchedulesButton(false) : null;
     return (
       <div style={{ display: "flex", alignItems: "stretch", height: "100%" }}>
         <button
@@ -2295,7 +2298,7 @@ export function AppShell() {
           </svg>
           {!mobile && <span>{translate("tools.label")}</span>}
         </button>
-        {renderSchedulesButton(mobile)}
+        {forkFeatures.schedules && renderSchedulesButton(mobile)}
       </div>
     );
   };

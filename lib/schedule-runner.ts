@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { errorMessage } from "./errors";
+import { isForkFeatureEnabled, onForkFeaturesChanged } from "./fork-features";
 import { registerSessionLivenessProvider } from "./session-liveness";
 import {
   markInterruptedRuns,
@@ -40,7 +41,11 @@ export interface SchedulerDeps {
   holdSession(sessionId: string): () => void;
   /** The schedules file; the default one when undefined. */
   storePath?: string;
+  /** Settings › General's Scheduled prompts switch (lib/fork-features.ts); on when undefined. */
+  isEnabled?(): boolean;
 }
+
+const TURNED_OFF_ERROR = "Scheduled prompts are turned off in Settings › General";
 
 // Node's timers overflow above a signed 32-bit delay; a later job re-arms on the way.
 const MAX_TIMER_MS = 2_147_483_647;
@@ -60,6 +65,7 @@ export class Scheduler {
   private readonly active = new Map<string, ActiveRun>();
   private readonly held = new Map<string, () => void>();
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeFeatures: (() => void) | null = null;
   private started = false;
 
   constructor(private readonly deps: SchedulerDeps) {}
@@ -69,6 +75,8 @@ export class Scheduler {
     if (this.started) return;
     this.started = true;
     this.unsubscribe = onSchedulesChanged(() => this.sync());
+    // Switched off, it stands down; back on, it re-arms at once.
+    this.unsubscribeFeatures = onForkFeaturesChanged(() => this.sync());
     try {
       await markInterruptedRuns(this.deps.now(), this.deps.storePath);
     } catch (error) {
@@ -82,10 +90,16 @@ export class Scheduler {
     this.started = false;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeFeatures?.();
+    this.unsubscribeFeatures = null;
     for (const handle of this.timers.values()) this.deps.clearTimer(handle);
     this.timers.clear();
     for (const release of this.held.values()) release();
     this.held.clear();
+  }
+
+  isEnabled(): boolean {
+    return this.deps.isEnabled?.() ?? true;
   }
 
   isJobRunning(jobId: string): boolean {
@@ -95,9 +109,14 @@ export class Scheduler {
   /** Re-reads the jobs and re-arms every timer. */
   sync(): void {
     if (!this.started) return;
-    const jobs = readSchedules(this.deps.storePath);
     for (const handle of this.timers.values()) this.deps.clearTimer(handle);
     this.timers.clear();
+    if (!this.isEnabled()) {
+      // Turned off: nothing armed, no target held; runs under way finish and let go.
+      this.syncHolds([]);
+      return;
+    }
+    const jobs = readSchedules(this.deps.storePath);
     for (const job of jobs) this.arm(job);
     this.syncHolds(jobs);
   }
@@ -123,7 +142,7 @@ export class Scheduler {
    * Sessions held open: the target of every enabled session-mode job, so it
    * stays loaded between runs, and every session a run is still using.
    */
-  private syncHolds(jobs: readonly ScheduleJob[] = readSchedules(this.deps.storePath)): void {
+  private syncHolds(jobs: readonly ScheduleJob[] = this.isEnabled() ? readSchedules(this.deps.storePath) : []): void {
     const wanted = new Set<string>();
     for (const job of jobs) {
       if (job.enabled && job.target.mode === "session") wanted.add(job.target.sessionId);
@@ -152,6 +171,10 @@ export class Scheduler {
   }
 
   private async fire(jobId: string, options: { manual?: boolean } = {}): Promise<void> {
+    if (!this.isEnabled()) {
+      if (options.manual) throw new Error(TURNED_OFF_ERROR);
+      return;
+    }
     const job = readSchedules(this.deps.storePath).find((candidate) => candidate.id === jobId);
     if (!job || (!job.enabled && !options.manual)) return;
     const at = new Date(this.deps.now()).toISOString();
@@ -266,6 +289,7 @@ export class Scheduler {
 export function createDefaultSchedulerDeps(): SchedulerDeps {
   return {
     now: () => Date.now(),
+    isEnabled: () => isForkFeatureEnabled("schedules"),
     setTimer: (callback, ms) => {
       const handle = setTimeout(callback, ms);
       handle.unref?.();

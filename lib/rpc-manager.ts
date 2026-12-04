@@ -28,6 +28,7 @@ import {
 } from "./subagent-extension";
 import { createScheduleExtension, preferPiWebScheduleExtension } from "./schedule-extension";
 import { createSessionPriorityExtension, preferPiWebSessionPriorityExtension } from "./session-priority-extension";
+import { readForkFeatures } from "./fork-features";
 import {
   listSubagentProfiles,
   hasSubagentResourceSnapshot,
@@ -855,6 +856,7 @@ export async function startRpcSession(
         : []),
       ...(skillsBinding?.loaderOptions.extensionFactories ?? []),
     ];
+    const forkFeatures = readForkFeatures();
     const eventBus = createEventBus();
     const webPlugins = new WebPluginHost(eventBus);
     const services = await createAgentSessionServices({
@@ -898,8 +900,10 @@ export async function startRpcSession(
                 () => listSubagentProfiles(sessionCwd),
                 isBuiltInSubagentsEnabled,
               ),
-              createScheduleExtension(),
-              createSessionPriorityExtension(),
+              // The fork's switches (Settings › General), read as the session starts. Off, the
+              // host extension is absent, so its prefer* filter leaves an installed package be.
+              ...(forkFeatures.schedules ? [createScheduleExtension()] : []),
+              ...(forkFeatures.sessionPriority ? [createSessionPriorityExtension()] : []),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSessionPriorityExtension(preferPiWebScheduleExtension(preferPiWebSubagentExtension(base)))),

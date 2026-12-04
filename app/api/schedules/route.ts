@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     const jobs = readSchedules();
     if (new URL(req.url).searchParams.get("summary") === "1") {
       const now = Date.now();
-      const body: ScheduleSummary = {
+      const body: ScheduleSummary = !scheduler.isEnabled() ? { active: 0, running: 0 } : {
         active: jobs.filter((job) => job.enabled && nextRunTime(job, now) !== null).length,
         running: jobs.filter((job) => scheduler.isJobRunning(job.id)).length,
       };
@@ -87,6 +87,9 @@ export async function POST(req: Request) {
     const body = await req.json() as Body;
     const now = Date.now();
     const scheduler = getScheduler();
+    if (!scheduler.isEnabled()) {
+      return NextResponse.json({ error: "Scheduled prompts are turned off in Settings › General" }, { status: 409 });
+    }
     if (body.action === "add") {
       const job = await addSchedule(createScheduleJob(body.job ?? {}, { now, createdBy: "ui" }));
       return NextResponse.json({ job });

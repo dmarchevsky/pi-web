@@ -5,6 +5,7 @@ import { formatActiveDuration, formatCompactCount } from "@/lib/session-stats-fo
 import type { SessionInfo } from "@/lib/types";
 import { ContextUsageSection, type ContextBreakdownState } from "./ContextUsageSection";
 import { SessionPriorityControl } from "./SessionPriorityControl";
+import { useForkFeatures } from "@/hooks/useForkFeatures";
 
 import type { MessageKey, Translate } from "@/lib/i18n/types";
 
@@ -34,8 +35,12 @@ export function SessionInfoPanel(props: Props) {
     contextBreakdown, contextBreakdownOpen, onToggleContextBreakdown, onRefreshContextBreakdown,
     translate, locale, isMobile, sessionStats,
   } = props;
+  // The fork's switches (Settings › General): off, a section is not shown and loads nothing.
+  const forkFeatures = useForkFeatures();
   // A transient (unsaved) session has no file yet: no label or priority to show.
-  const priorityId = props.selectedSession && !props.selectedSession.transient ? props.selectedSession.id : null;
+  const priorityId = forkFeatures.sessionPriority && props.selectedSession && !props.selectedSession.transient
+    ? props.selectedSession.id
+    : null;
   return (
     <div className="session-info-popover" style={{
       background: "var(--bg-panel)",
@@ -60,24 +65,26 @@ export function SessionInfoPanel(props: Props) {
           <SessionPriorityControl key={priorityId} sessionId={priorityId} translate={translate} />
         </div>
       )}
-      <div style={{
-        fontSize: 12,
-        lineHeight: 1.5,
-        fontFamily: "var(--font-mono)",
-        paddingTop: 12,
-        marginTop: 12,
-        borderTop: "1px solid var(--border)",
-      }}>
-        <ContextUsageSection
-          state={contextBreakdown}
-          open={contextBreakdownOpen}
-          onToggle={onToggleContextBreakdown}
-          onRefresh={onRefreshContextBreakdown}
-          translate={translate}
-          locale={locale}
-          isMobile={isMobile}
-        />
-      </div>
+      {forkFeatures.contextMap && (
+        <div style={{
+          fontSize: 12,
+          lineHeight: 1.5,
+          fontFamily: "var(--font-mono)",
+          paddingTop: 12,
+          marginTop: 12,
+          borderTop: "1px solid var(--border)",
+        }}>
+          <ContextUsageSection
+            state={contextBreakdown}
+            open={contextBreakdownOpen}
+            onToggle={onToggleContextBreakdown}
+            onRefresh={onRefreshContextBreakdown}
+            translate={translate}
+            locale={locale}
+            isMobile={isMobile}
+          />
+        </div>
+      )}
     </div>
   );
 }

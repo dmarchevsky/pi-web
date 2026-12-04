@@ -40,6 +40,9 @@ import { McpConfig } from "./McpConfig";
 import { SchedulesConfig } from "./SchedulesConfig";
 import type { SessionInfo } from "@/lib/types";
 import { ConfigButton, ConfigDetailNavigationContext, ConfigSwitch, type ConfigDetailNavigation } from "./SettingsUi";
+import { setForkFeature, useForkFeatures } from "@/hooks/useForkFeatures";
+import type { ForkFeature } from "@/lib/fork-feature-types";
+import type { MessageKey } from "@/lib/i18n/types";
 import { FontSettings } from "./FontSettings";
 import { HttpProxyForm } from "./HttpProxyForm";
 import { readJsonOrThrow } from "@/lib/fetch-json";
@@ -98,6 +101,49 @@ const QUEUE_MODES = [
   ["one-at-a-time", "settings.queueModeOneAtATime"],
   ["all", "settings.queueModeAll"],
 ] as const;
+
+const FORK_FEATURE_LABELS: Record<ForkFeature, MessageKey> = {
+  contextMap: "settings.forkFeature.contextMap",
+  schedules: "settings.forkFeature.schedules",
+  sessionPriority: "settings.forkFeature.sessionPriority",
+};
+
+/** The fork's own features (fork-only, docs/fork-release.md), each with its switch. */
+function ForkFeatureSwitches() {
+  const { t } = useI18n();
+  const features = useForkFeatures();
+  const [saving, setSaving] = useState<ForkFeature | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const toggle = async (feature: ForkFeature, enabled: boolean) => {
+    setSaving(feature);
+    setError(null);
+    try {
+      await setForkFeature(feature, enabled);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSaving(null);
+    }
+  };
+  return (
+    <section className="settings-general-section">
+      <h3 className="settings-general-heading">{t("settings.forkFeatures")}</h3>
+      <p className="settings-general-description">{t("settings.forkFeaturesDescription")}</p>
+      {(Object.keys(FORK_FEATURE_LABELS) as ForkFeature[]).map((feature) => (
+        <div key={feature} className="settings-shell-option">
+          <span>{t(FORK_FEATURE_LABELS[feature])}</span>
+          <ConfigSwitch
+            checked={features[feature]}
+            loading={saving === feature}
+            label={t(FORK_FEATURE_LABELS[feature])}
+            onChange={(enabled) => void toggle(feature, enabled)}
+          />
+        </div>
+      ))}
+      {error && <p role="alert" className="settings-general-error">{error}</p>}
+    </section>
+  );
+}
 
 function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
   const { locale, setLocale, supportedLocales, t } = useI18n();
@@ -570,6 +616,8 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         </section>
       )}
 
+      <ForkFeatureSwitches />
+
       <section className="settings-general-section">
         <HttpProxyForm label={t("settings.httpProxy")} />
       </section>
@@ -737,6 +785,11 @@ export function SettingsPanel({
 }: Props) {
   const { t } = useI18n();
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const forkFeatures = useForkFeatures();
+  // A remembered or requested Schedules section while they are switched off opens General.
+  useEffect(() => {
+    if (section === "schedules" && !forkFeatures.schedules) setSection("general");
+  }, [section, forkFeatures.schedules]);
   const [mountedSections, setMountedSections] = useState<ReadonlySet<SettingsSection>>(
     () => new Set([section]),
   );
@@ -749,7 +802,10 @@ export function SettingsPanel({
     { id: "plugins", label: t("common.plugins") },
     { id: "mcp", label: t("settings.mcp") },
     { id: "schedules", label: t("settings.schedules") },
-  ] as const).map((item) => ({ ...item, requiresProject: settingsSectionRequiresProject(item.id) }));
+  ] as const)
+    // Scheduled prompts switched off in General: no section for them.
+    .filter((item) => item.id !== "schedules" || forkFeatures.schedules)
+    .map((item) => ({ ...item, requiresProject: settingsSectionRequiresProject(item.id) }));
   const sectionRequiresProject = settingsSectionRequiresProject(section);
   const isPhone = useIsMobile();
   const phone = usePhoneSettingsLevel(isPhone, openAtHome);
@@ -944,7 +1000,7 @@ export function SettingsPanel({
           {cwd && sectionHost("plugins", <PluginsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} trust={projectTrust} onClose={onClose} onReloaded={onSessionReloaded} />)}
           {/* No project needed: the global mcp.json is listed alone, and a project adds its group. */}
           {sectionHost("mcp", <McpConfig embedded key={cwd ?? ""} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onClose={onClose} />)}
-          {sectionHost("schedules", <SchedulesConfig embedded cwd={cwd} sessionId={sessionId} onClose={onClose} onOpenSession={onOpenSession ? (session) => { onClose(); onOpenSession(session); } : undefined} />)}
+          {forkFeatures.schedules && sectionHost("schedules", <SchedulesConfig embedded cwd={cwd} sessionId={sessionId} onClose={onClose} onOpenSession={onOpenSession ? (session) => { onClose(); onOpenSession(session); } : undefined} />)}
           </ConfigDetailNavigationContext.Provider>
         </main>
       </div>
