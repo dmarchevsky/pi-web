@@ -5,7 +5,7 @@ import { buildContextMap, calculateFitMapScale, contextCategoryColor } from "@/l
 import { collectPreviewEntries, type ContextBreakdown, type ContextCategory, type ContextPreviewEntry } from "@/lib/context-usage-types";
 import { formatCompactCount } from "@/lib/session-stats-format";
 
-type Translate = (key: string, params?: Record<string, string | number>) => string;
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 
 export type ContextBreakdownState =
   | { status: "idle" | "loading" | "failed" | "compacting"; breakdown?: ContextBreakdown | null }
@@ -36,7 +36,7 @@ const MAP_ROWS = 5;
 const PREVIEW_BODY_CHARS = 600;
 
 export function categoryLabel(category: Pick<ContextCategory, "id" | "label">, translate: Translate): string {
-  return TRANSLATED_CATEGORY_IDS.has(category.id) ? translate(`session.contextCategory.${category.id}`) : category.label;
+  return TRANSLATED_CATEGORY_IDS.has(category.id) ? translate(`session.contextCategory.${category.id}` as MessageKey) : category.label;
 }
 
 function findCategory(categories: readonly ContextCategory[], id: string): ContextCategory | undefined {

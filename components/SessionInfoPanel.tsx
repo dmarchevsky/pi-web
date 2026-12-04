@@ -5,7 +5,7 @@ import { formatActiveDuration, formatCompactCount } from "@/lib/session-stats-fo
 import type { SessionInfo } from "@/lib/types";
 import { ContextUsageSection, type ContextBreakdownState } from "./ContextUsageSection";
 
-type Translate = (key: string, params?: Record<string, string | number>) => string;
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 
 export type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 
@@ -136,7 +136,7 @@ function SessionStatsSections({
         </div>
       </div>
     );
-  const copyTitleKey: Record<SessionCopyField, string> = {
+  const copyTitleKey: Record<SessionCopyField, MessageKey> = {
     file: "session.copyFile",
     id: "session.copyId",
     projectDir: "session.copyProjectDir",
@@ -164,7 +164,6 @@ function SessionStatsSections({
           borderRadius: 4,
           cursor: "pointer",
           flex: "0 0 auto",
-          transition: "color 0.12s, border-color 0.12s, background 0.12s",
         }}
         onMouseEnter={(e) => {
           e.currentTarget.style.color = "var(--accent)";
