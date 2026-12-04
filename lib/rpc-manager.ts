@@ -26,6 +26,7 @@ import {
   createSubagentExtension,
   preferPiWebSubagentExtension,
 } from "./subagent-extension";
+import { createScheduleExtension, preferPiWebScheduleExtension } from "./schedule-extension";
 import {
   listSubagentProfiles,
   hasSubagentResourceSnapshot,
@@ -896,9 +897,10 @@ export async function startRpcSession(
                 () => listSubagentProfiles(sessionCwd),
                 isBuiltInSubagentsEnabled,
               ),
+              createScheduleExtension(),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
-              preferUserBashExtension(preferPiWebSubagentExtension(base)),
+              preferUserBashExtension(preferPiWebScheduleExtension(preferPiWebSubagentExtension(base))),
             ),
           }),
       },

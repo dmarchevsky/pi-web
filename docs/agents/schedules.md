@@ -1,0 +1,45 @@
+# Scheduled prompts (fork-only)
+
+Upstream declines schedulers (CONTRIBUTING.md, "Out of scope"), so this feature lives only in the dmarchevsky fork. Keep it in its own files and touch shared files as little as possible, so upstream merges stay easy.
+
+Files: `lib/schedule-types.ts`, `lib/schedule-time.ts`, `lib/schedule-store.ts`, `lib/schedule-runner.ts`, `lib/schedule-extension.ts`, `app/api/schedules/route.ts`, `components/SchedulesConfig.tsx`. Hooks in shared files:
+- the scheduler start in `instrumentation-node.ts`;
+- `createScheduleExtension()` and `preferPiWebScheduleExtension()` in `lib/rpc-manager.ts`;
+- the `schedules` section in `lib/settings-navigation.ts` and `components/SettingsPanel.tsx`;
+- the top bar's Schedules button after Tools (`renderSchedulesButton`, badge from `hooks/useScheduleSummary.ts` → `GET /api/schedules?summary=1`) and `onOpenSession` in `components/AppShell.tsx`.
+
+## Why the server runs it, not pi-schedule-prompt
+
+pi-schedule-prompt arms its timers inside a session's extension. Nothing fires while no session of that project is loaded: after a restart, or once every session has idled out. Its separate-model runs are in-memory child sessions that pi-web cannot stream. The pi-web scheduler starts at boot and needs no open page or session. Every run goes through a regular `AgentSessionWrapper`, so it streams, shows as running, and notifies like any other run.
+
+## Store
+
+`~/.pi/agent/pi-web-schedules.json` follows the same rules as `pi-web-session-state.json`:
+- writes are serialized and locked with `proper-lockfile`, then written atomically;
+- a file that won't parse is renamed `.corrupt-<time>` on the next write, never overwritten;
+- a malformed job is skipped when read, and the other jobs still load.
+
+Every write in this process calls the `onSchedulesChanged` listeners, which live on globalThis because route bundles each have their own copy of the module. The runner re-arms all timers on each call.
+
+## Runner
+
+- **Singleton:** one `Scheduler` under `Symbol.for("pi-web:scheduler")`. `getScheduler()` starts it. It runs from instrumentation at boot, and again when a route first uses it if boot failed.
+- **Start:** runs still marked `running` become `error: Interrupted`.
+- **Missed runs:**
+  - a cron or interval job moves on to its next slot; an interval keeps its phase;
+  - a one-shot whose time passed while the server was down runs once at boot.
+- **One-shots:** a one-shot is disabled as it fires. `nextRunTime` treats it as done once `lastRunAt >= at`, so moving its time later makes it due again.
+- **Cron double-fire guard:** the next cron slot is counted from `lastRunAt + 1s`, so a timer that fires a hair early can't hit the same slot twice.
+- **Overlap:** a slot that comes while the job's previous run is still going is recorded as `skipped`. It is not queued.
+- **Session mode:** opens the session if it isn't loaded (`getRpcSession`, else `resolveSessionPath` + `startRpcSession`). A busy session gets the prompt with `streamingBehavior: "followUp"`, as pi-schedule-prompt delivers it. A session that is gone fails the run and disables the job.
+- **New mode:** starts the session the way `POST /api/agent/new` does (one-time `__new__` key, `allowFileRoot`, `invalidateSessionListCache`), names it `⏱ <job name>`, then prompts it.
+- **End of a run:** the run ends when the wrapper is no longer running or no longer alive. The check runs after `agent_settled`, `prompt_done`, `prompt_error` and `session_ended`, and on a 15 s poll in case an event is missed. A `prompt_error` or an assistant `message_end` with `stopReason: "error"` marks the run failed.
+- **Idle timeout:** a liveness provider (`pi-web-scheduler`, `lib/session-liveness.ts`) holds two kinds of session:
+  - the target of every enabled session-mode job;
+  - every session a run is still using.
+
+  A finished new-mode run's session then idles out normally, so per-run sessions don't pile up in memory.
+
+## Tool
+
+`schedule_prompt` belongs to the inline extension `pi-web-schedules`. It is scoped to the session's cwd, and `target` defaults to this session. Any other extension that registers `schedule_prompt`, such as pi-schedule-prompt from the user's packages, is left out of pi-web sessions along with its conflict errors. This is the same pattern `preferPiWebSubagentExtension` uses for `pi-subagents`. Without it, the extension's own timers would fire the same jobs a second time.

@@ -1,0 +1,95 @@
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+
+// Scheduled prompts (docs/agents/schedules.md). Shared by the server's store and
+// runner, the schedule_prompt tool, the API and Settings › Schedules: no Node APIs.
+
+export type ScheduleSpec =
+  /** 5 fields (minute precision) or 6 (seconds first), in the server's local time unless `tz`. */
+  | { type: "cron"; expr: string; tz?: string }
+  | { type: "interval"; everyMs: number }
+  /** An absolute ISO time; a relative "+10m" is resolved when the job is saved. */
+  | { type: "once"; at: string };
+
+export type ScheduleTarget =
+  /** Each run is a prompt to this session, queued as a follow-up while it is busy. */
+  | { mode: "session"; sessionId: string }
+  /** Each run starts a session of its own in the job's cwd. */
+  | { mode: "new"; provider?: string; modelId?: string; thinkingLevel?: ThinkingLevel };
+
+export type ScheduleRunStatus = "running" | "ok" | "error" | "skipped";
+
+export interface ScheduleRun {
+  id: string;
+  /** When the run fired. */
+  at: string;
+  finishedAt?: string;
+  sessionId?: string;
+  status: ScheduleRunStatus;
+  error?: string;
+}
+
+export interface ScheduleJob {
+  id: string;
+  name: string;
+  cwd: string;
+  prompt: string;
+  enabled: boolean;
+  schedule: ScheduleSpec;
+  target: ScheduleTarget;
+  createdAt: string;
+  createdBy: "ui" | "agent";
+  /** The session whose agent created the job (createdBy "agent"). */
+  createdInSession?: string;
+  runCount: number;
+  lastRunAt?: string;
+  lastStatus?: ScheduleRunStatus;
+  lastError?: string;
+  /** Newest last, at most MAX_SCHEDULE_RUNS. */
+  runs: ScheduleRun[];
+}
+
+export const MAX_SCHEDULE_RUNS = 20;
+export const MIN_SCHEDULE_INTERVAL_MS = 60_000;
+export const MAX_SCHEDULE_INTERVAL_MS = 366 * 24 * 60 * 60_000;
+export const MAX_SCHEDULE_NAME_LENGTH = 80;
+export const MAX_SCHEDULE_PROMPT_LENGTH = 32_000;
+
+/** What a client sends to create or edit a job; every field is checked by `normalizeScheduleDraft`. */
+export interface ScheduleDraft {
+  name?: unknown;
+  cwd?: unknown;
+  prompt?: unknown;
+  enabled?: unknown;
+  schedule?: unknown;
+  target?: unknown;
+}
+
+/** A job as GET /api/schedules lists it. */
+export interface ScheduleJobView extends ScheduleJob {
+  nextRunAt: string | null;
+  running: boolean;
+}
+
+export interface ScheduleWorkspaceView {
+  key: string;
+  root: string;
+  name: string;
+  jobs: ScheduleJobView[];
+}
+
+export interface SchedulesResponse {
+  workspaces: ScheduleWorkspaceView[];
+  timeZone: string;
+}
+
+/** GET /api/schedules?summary=1: the top bar's badge. */
+export interface ScheduleSummary {
+  /** Enabled jobs that will fire again. */
+  active: number;
+  running: number;
+}
+
+/** The session name a new-session run gets. */
+export function scheduledSessionName(jobName: string): string {
+  return `⏱ ${jobName}`;
+}
