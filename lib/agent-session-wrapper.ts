@@ -33,6 +33,7 @@ import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ModelLike, ToolInfo } from "./pi-types";
 import { computeContextUsage } from "./context-usage";
+import { getSessionPriorityHandle, parsePriority } from "./session-priority";
 import type { ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
@@ -256,6 +257,7 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   get_last_assistant_text: { readOnly: true },
   get_tools: { readOnly: true },
   get_context_breakdown: { readOnly: true },
+  set_session_priority: { waitsForExtensions: true },
   extension_ui_response: { readOnly: true },
   extension_ui_input: { readOnly: true },
   custom_ui_result: { readOnly: true },
@@ -1650,6 +1652,16 @@ export class AgentSessionWrapper {
         const followImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
         await this.inner.followUp(command.message as string, followImages?.length ? followImages : undefined);
         return null;
+      }
+
+      case "set_session_priority": {
+        // Fork-only (lib/session-priority-extension.ts): Session info's priority control, as /prio.
+        const level = parsePriority(String(command.priority ?? ""));
+        if (!level) throw refusal("priority is normal, high or top", 400);
+        const handle = getSessionPriorityHandle(this.sessionId);
+        if (!handle) throw refusal("Session priority is not available in this session", 409);
+        handle.set(level);
+        return handle.get();
       }
 
       case "get_context_breakdown": {
