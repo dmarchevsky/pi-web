@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { createJiti } from "jiti";
 import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
 import { cardModuleSource, checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
@@ -51,6 +52,7 @@ const COMPACTED = "e2e-compacted-session";
 const APPEND = "e2e-external-append-session";
 const CODE_BACKGROUND = "e2e-code-background";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
+const { slugify } = await createJiti(import.meta.url).import("../lib/session-priority.ts");
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
 
 function message(id, parentId, role, content) {
@@ -443,8 +445,11 @@ try {
 
       // A session row of the sidebar's sessions, found by its visible title
       // (the row's tooltip adds message count and time, so no exact title match).
+      // Fork: the built-in pi-session extension names an unnamed session with its slug once it
+      // starts (docs/agents/session-priority.md), so the row may show either.
+      const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const sessionRow = (title) => page.locator("#session-sidebar-panel-sessions .session-tree-session").filter({
-        has: page.locator(".session-tree-title", { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }),
+        has: page.locator(".session-tree-title", { hasText: new RegExp(`^(?:${escapeRegExp(title)}|${escapeRegExp(slugify(title))})$`) }),
       });
       const clickSessionRow = async (title) => {
         await showSidebarSessions(page);
