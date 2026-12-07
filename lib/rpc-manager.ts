@@ -847,6 +847,7 @@ export async function startRpcSession(
       skills: subagentResources.skills,
       exactSystemPrompt: subagentExactPrompt,
     }) : undefined;
+    const forkFeatures = readForkFeatures();
     const subagentExtensionFactories = [
       // A shared runtime has the provider already, from the parent's own load.
       ...(parentModelRuntime ? [] : [llamaCppExtension]),
@@ -855,8 +856,12 @@ export async function startRpcSession(
         ? [...subagentMcp.extensions, createSubagentMcpPolicyExtension(() => subagentResources)]
         : []),
       ...(skillsBinding?.loaderOptions.extensionFactories ?? []),
+      // Each child sends its own x-session-id and a name from its task description.
+      ...(forkFeatures.sessionPriority ? [createSessionPriorityExtension()] : []),
     ];
-    const forkFeatures = readForkFeatures();
+    const subagentExtensionOptions = subagentResources
+      ? subagentExtensionLoaderOptions(subagentResources, configuredPackageRoots(sessionCwd, agentDir, settingsManager))
+      : undefined;
     const eventBus = createEventBus();
     const webPlugins = new WebPluginHost(eventBus);
     const services = await createAgentSessionServices({
@@ -869,7 +874,11 @@ export async function startRpcSession(
         eventBus,
         ...(subagentResources
         ? {
-            ...subagentExtensionLoaderOptions(subagentResources, configuredPackageRoots(sessionCwd, agentDir, settingsManager)),
+            ...subagentExtensionOptions,
+            // A child that loads extensions would load an installed pi-session package too.
+            extensionsOverride: (base) => preferPiWebSessionPriorityExtension(
+              subagentExtensionOptions?.extensionsOverride ? subagentExtensionOptions.extensionsOverride(base) : base,
+            ),
             ...skillsBinding!.loaderOptions,
             extensionFactories: subagentExtensionFactories,
             ...subagentPromptLoaderOptions({
