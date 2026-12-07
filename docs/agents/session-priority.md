@@ -13,7 +13,7 @@ The pi-session extension ([dmarchevsky/pi-session](https://github.com/dmarchevsk
 
 Every provider request carries `x-session-id`, `x-session-name` (the slug: session name, else the first user message's first four words, else the folder, else `session`) and `x-session-priority` (`high` / `top`; removed when normal). `/prio [normal|high|top]` shows or sets the priority and appends a `pi-session` custom entry, so a resume keeps it and a fork (a fresh branch) starts at normal. An unnamed session is named with its slug at start and renamed once to the first user message's words while the name is still its own; a user-set name is never overwritten. Same entry type as the package, so sessions move between the CLI (with the package) and pi-web.
 
-Loaded in normal sessions, side chats and scheduled runs; not in subagent children or Chat only sessions (they load no extensions of the user's either).
+Loaded in normal sessions, side chats, scheduled runs and subagent children; not in Chat only sessions (they load no extensions of the user's either). A subagent child sends its own `x-session-id`, and as its name the slug of its task description: the runtime names the child before it starts (`lib/subagent-runtime.ts`), so the extension takes the name for a user-set one and never renames it. A child starts at normal priority, since its branch holds no `pi-session` entry. The extension is an inline factory, so it loads under `noExtensions`, and `scopeSubagentExtensions()` keeps it. A child whose profile loads extensions gets the same `preferPiWebSessionPriorityExtension()` filter, applied after its profile's scope.
 
 ## One source per header
 
