@@ -197,6 +197,8 @@ function readRun(value: unknown): ScheduleRun | null {
     ...(optionalString(value.finishedAt) ? { finishedAt: value.finishedAt as string } : {}),
     ...(optionalString(value.sessionId) ? { sessionId: value.sessionId as string } : {}),
     ...(optionalString(value.error) ? { error: value.error as string } : {}),
+    ...(Number.isSafeInteger(value.attempt) && (value.attempt as number) > 0 ? { attempt: value.attempt as number } : {}),
+    ...(optionalString(value.retryAt) ? { retryAt: value.retryAt as string } : {}),
   };
 }
 
@@ -390,7 +392,7 @@ export function recordScheduleRun(
 export function updateScheduleRun(
   id: string,
   runId: string,
-  patch: { status?: ScheduleRunStatus; error?: string; sessionId?: string; finishedAt?: string },
+  patch: { status?: ScheduleRunStatus; error?: string; sessionId?: string; finishedAt?: string; retryAt?: string },
   options: { disable?: boolean } = {},
   path?: string,
 ): Promise<ScheduleJob | null> {
@@ -402,6 +404,7 @@ export function updateScheduleRun(
     if (patch.finishedAt) run.finishedAt = patch.finishedAt;
     if (patch.sessionId) run.sessionId = patch.sessionId;
     if (patch.error) run.error = patch.error;
+    if (patch.retryAt) run.retryAt = patch.retryAt;
     // Only the newest run speaks for the job.
     if (job.runs[job.runs.length - 1] === run) {
       job.lastStatus = run.status;

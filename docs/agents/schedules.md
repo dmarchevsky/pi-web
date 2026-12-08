@@ -34,6 +34,11 @@ Every write in this process calls the `onSchedulesChanged` listeners, which live
 - **Session mode:** opens the session if it isn't loaded (`getRpcSession`, else `resolveSessionPath` + `startRpcSession`). A busy session gets the prompt with `streamingBehavior: "followUp"`, as pi-schedule-prompt delivers it. A session that is gone fails the run and disables the job.
 - **New mode:** starts the session the way `POST /api/agent/new` does (one-time `__new__` key, `allowFileRoot`, `invalidateSessionListCache`), names it `⏱ <job name>`, then prompts it.
 - **End of a run:** the run ends when the wrapper is no longer running or no longer alive. The check runs after `agent_settled`, `prompt_done`, `prompt_error` and `session_ended`, and on a 15 s poll in case an event is missed. A `prompt_error` or an assistant `message_end` with `stopReason: "error"` marks the run failed.
+- **Retries:** pi's own auto-retry (`retry.*` in settings.json, by default 3 tries over about 15 s) runs first, inside the turn. A run that still ends on a transient model error (`isTransientModelError`: network failures, timeouts, overload, 429 or 5xx) is fired again after 5 min, then after 15 min (`SCHEDULE_RETRY_DELAYS_MS`):
+  - the retry is recorded as a run with `attempt`, not counted in `runCount`, and the failed run gets `retryAt`;
+  - a new-session job's retry prompts the session the failed run made;
+  - there is no retry when the job's next slot comes first, for setup errors (`prompt_error`), for a Run now of a disabled job, or once the job is disabled or the feature is off. A run the schedule or Run now starts replaces a retry that is still waiting;
+  - a later successful assistant `message_end` clears an earlier error, so a turn that pi's auto-retry recovers ends `ok`.
 - **Idle timeout:** a liveness provider (`pi-web-scheduler`, `lib/session-liveness.ts`) holds two kinds of session:
   - the target of every enabled session-mode job;
   - every session a run is still using.

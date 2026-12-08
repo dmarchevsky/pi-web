@@ -541,6 +541,10 @@ export function SchedulesConfig({
                           <div key={run.id} style={{ display: "flex", alignItems: "baseline", gap: 10, fontSize: 12, minWidth: 0 }}>
                             <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{formatTime(run.at)}</span>
                             <span style={{ color: STATUS_COLOR[run.status], whiteSpace: "nowrap" }}>{t(`schedules.status.${run.status}`)}</span>
+                            {run.attempt && <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{t("schedules.retryAttempt", { n: run.attempt })}</span>}
+                            {run.retryAt && run === selected.runs[selected.runs.length - 1] && !selected.running && (
+                              <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{t("schedules.retryAt", { time: formatTime(run.retryAt) })}</span>
+                            )}
                             {run.error && <span style={{ color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }} title={run.error}>{run.error}</span>}
                             {run.sessionId && onOpenSession && (
                               <button

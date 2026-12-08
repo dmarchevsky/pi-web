@@ -12,7 +12,7 @@ import {
   updateScheduleRun,
 } from "./schedule-store";
 import { nextRunTime } from "./schedule-time";
-import { scheduledSessionName, type ScheduleJob, type ScheduleRunStatus } from "./schedule-types";
+import { SCHEDULE_RETRY_DELAYS_MS, scheduledSessionName, type ScheduleJob, type ScheduleRunStatus } from "./schedule-types";
 
 // The server's scheduler for scheduled prompts (docs/agents/schedules.md). One
 // per process, on globalThis: it arms a timer per enabled job, re-arms after
@@ -54,15 +54,38 @@ const MAX_TIMER_MS = 2_147_483_647;
 const RUN_POLL_MS = 15_000;
 const SESSION_GONE_ERROR = "The target session no longer exists";
 
+// A model error that an endpoint coming back would cure: network failures, timeouts,
+// overload and 5xx. pi has already spent its own short auto-retry on it by the time it
+// ends the run; the scheduler's retries cover a longer outage, such as an endpoint reboot.
+const TRANSIENT_MODEL_ERROR = /UND_ERR_|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|timed? ?out|other side closed|socket hang up|fetch failed|network error|overloaded|unavailable|rate.?limit|too many requests|(?:^|[^0-9])(?:429|5\d\d)(?:[^0-9]|$)/i;
+
+export function isTransientModelError(message: string): boolean {
+  return TRANSIENT_MODEL_ERROR.test(message);
+}
+
 interface ActiveRun {
   runId: string;
   session?: ScheduledSession;
   error?: string;
+  /** The error came from the model's reply, not from setting the run up. */
+  modelError?: boolean;
   release?: () => void;
+  /** 0 for a run its schedule or Run now started; n for its nth retry. */
+  attempt: number;
+  /** Run now started it. */
+  manual: boolean;
+}
+
+/** How a retry fires: which try it is, and the failed run's session to prompt again. */
+interface RetryOptions {
+  attempt: number;
+  session?: ScheduledSession;
 }
 
 export class Scheduler {
   private readonly timers = new Map<string, unknown>();
+  /** Pending retries by job id, apart from the schedule's timers, which every sync re-arms. */
+  private readonly retryTimers = new Map<string, unknown>();
   private readonly active = new Map<string, ActiveRun>();
   private readonly held = new Map<string, () => void>();
   private unsubscribe: (() => void) | null = null;
@@ -95,6 +118,7 @@ export class Scheduler {
     this.unsubscribeFeatures = null;
     for (const handle of this.timers.values()) this.deps.clearTimer(handle);
     this.timers.clear();
+    this.clearRetries();
     for (const release of this.held.values()) release();
     this.held.clear();
   }
@@ -113,7 +137,8 @@ export class Scheduler {
     for (const handle of this.timers.values()) this.deps.clearTimer(handle);
     this.timers.clear();
     if (!this.isEnabled()) {
-      // Turned off: nothing armed, no target held; runs under way finish and let go.
+      // Turned off: nothing armed, no retry pending, no target held; runs under way finish and let go.
+      this.clearRetries();
       this.syncHolds([]);
       return;
     }
@@ -171,13 +196,18 @@ export class Scheduler {
     await this.fire(jobId, { manual: true });
   }
 
-  private async fire(jobId: string, options: { manual?: boolean } = {}): Promise<void> {
+  private async fire(jobId: string, options: { manual?: boolean; retry?: RetryOptions } = {}): Promise<void> {
     if (!this.isEnabled()) {
       if (options.manual) throw new Error(TURNED_OFF_ERROR);
       return;
     }
     const job = readSchedules(this.deps.storePath).find((candidate) => candidate.id === jobId);
-    if (!job || (!job.enabled && !options.manual)) return;
+    if (!job) return;
+    const retry = options.retry;
+    // A retry needs the job still on; a one-shot is off once it fires, so only its own retry runs.
+    if (!job.enabled && !options.manual && !(retry && job.schedule.type === "once")) return;
+    // A run its schedule or the user starts takes the place of a retry still waiting.
+    if (!retry) this.clearRetry(jobId);
     const at = new Date(this.deps.now()).toISOString();
     const runId = randomUUID();
     if (this.active.has(jobId)) {
@@ -186,18 +216,22 @@ export class Scheduler {
       if (options.manual) throw new Error("The previous run is still going");
       return;
     }
-    const run: ActiveRun = { runId };
+    const run: ActiveRun = { runId, attempt: retry?.attempt ?? 0, manual: !!options.manual };
     this.active.set(jobId, run);
     // A one-shot is spent once it fires, even if the run fails.
-    const spent = job.schedule.type === "once" && !options.manual;
-    if (!await this.record(job.id, { id: runId, at, status: "running" }, { countRun: true, disable: spent })) {
+    const spent = job.schedule.type === "once" && !options.manual && !retry;
+    const record = { id: runId, at, status: "running" as const, ...(retry ? { attempt: retry.attempt } : {}) };
+    // A retry is the same slot again: it is not counted as a run of its own.
+    if (!await this.record(job.id, record, { countRun: !retry, disable: spent })) {
       this.active.delete(jobId);
       return;
     }
     try {
-      const session = job.target.mode === "new"
+      // A new-session job's retry prompts the session the failed run made, not another.
+      const reused = retry?.session?.isAlive() ? retry.session : undefined;
+      const session = reused ?? (job.target.mode === "new"
         ? await this.deps.startNewSession(job)
-        : await this.deps.openSession(job.target.sessionId);
+        : await this.deps.openSession(job.target.sessionId));
       if (!session) {
         await this.finish(jobId, run, "error", SESSION_GONE_ERROR, { disable: true });
         return;
@@ -205,7 +239,7 @@ export class Scheduler {
       run.session = session;
       this.syncHolds();
       this.watch(jobId, run, session);
-      if (job.target.mode === "new") {
+      if (job.target.mode === "new" && !reused) {
         await session.send({ type: "set_session_name", name: scheduledSessionName(job.name) });
       }
       await updateScheduleRun(job.id, runId, { sessionId: session.sessionId }, {}, this.deps.storePath);
@@ -237,9 +271,19 @@ export class Scheduler {
   private watch(jobId: string, run: ActiveRun, session: ScheduledSession): void {
     const unsubscribe = session.onEvent((event) => {
       const record = event as { type: string; errorMessage?: unknown; message?: { role?: unknown; stopReason?: unknown; errorMessage?: unknown } };
-      if (record.type === "prompt_error" && typeof record.errorMessage === "string") run.error = record.errorMessage;
-      if (record.type === "message_end" && record.message?.role === "assistant" && record.message.stopReason === "error") {
-        run.error = typeof record.message.errorMessage === "string" ? record.message.errorMessage : "The model returned an error";
+      if (record.type === "prompt_error" && typeof record.errorMessage === "string") {
+        run.error = record.errorMessage;
+        run.modelError = false;
+      }
+      if (record.type === "message_end" && record.message?.role === "assistant") {
+        if (record.message.stopReason === "error") {
+          run.error = typeof record.message.errorMessage === "string" ? record.message.errorMessage : "The model returned an error";
+          run.modelError = true;
+        } else if (run.modelError) {
+          // pi's own auto-retry got a reply after the failed attempt: the run goes on.
+          run.error = undefined;
+          run.modelError = undefined;
+        }
       }
       if (record.type === "agent_settled" || record.type === "prompt_done" || record.type === "session_ended" || record.type === "prompt_error") {
         // After the wrapper has finished its own bookkeeping for the event.
@@ -274,15 +318,59 @@ export class Scheduler {
     // The run's session is let go now: its hold depends on the active runs, not on the record,
     // which a reader may see before the store change's own sync gets here.
     this.syncHolds();
+    const retryAt = status === "error" && error && run.modelError && !options.disable
+      ? this.armRetry(jobId, run, error)
+      : null;
     try {
       await updateScheduleRun(jobId, run.runId, {
         status,
         finishedAt: new Date(this.deps.now()).toISOString(),
         ...(error ? { error } : {}),
+        ...(retryAt !== null ? { retryAt: new Date(retryAt).toISOString() } : {}),
       }, options, this.deps.storePath);
     } catch (cause) {
       console.error("[pi-web] could not record a scheduled run's outcome:", errorMessage(cause));
     }
+  }
+
+  /**
+   * Arms the next retry of a run that failed on a transient model error, unless its
+   * retries are spent or the schedule's own next slot comes first. Returns when it is due.
+   */
+  private armRetry(jobId: string, run: ActiveRun, error: string): number | null {
+    if (!this.started || !this.isEnabled() || !isTransientModelError(error)) return null;
+    const delay = SCHEDULE_RETRY_DELAYS_MS[run.attempt];
+    if (delay === undefined) return null;
+    const job = readSchedules(this.deps.storePath).find((candidate) => candidate.id === jobId);
+    // A Run now of a disabled job is not retried: the user is there to see it fail.
+    if (!job || !(job.enabled || (job.schedule.type === "once" && !run.manual))) return null;
+    const now = this.deps.now();
+    const due = now + delay;
+    const nextSlot = job.enabled ? nextRunTime(job, now) : null;
+    if (nextSlot !== null && nextSlot <= due) return null;
+    const retry: RetryOptions = { attempt: run.attempt + 1, session: run.session };
+    this.clearRetry(jobId);
+    const handle = this.deps.setTimer(() => {
+      if (this.retryTimers.get(jobId) !== handle) return;
+      this.retryTimers.delete(jobId);
+      void this.fire(jobId, { retry }).catch((cause) => {
+        console.error("[pi-web] a scheduled retry did not start:", errorMessage(cause));
+      });
+    }, delay);
+    this.retryTimers.set(jobId, handle);
+    return due;
+  }
+
+  private clearRetry(jobId: string): void {
+    const handle = this.retryTimers.get(jobId);
+    if (handle === undefined) return;
+    this.deps.clearTimer(handle);
+    this.retryTimers.delete(jobId);
+  }
+
+  private clearRetries(): void {
+    for (const handle of this.retryTimers.values()) this.deps.clearTimer(handle);
+    this.retryTimers.clear();
   }
 }
 

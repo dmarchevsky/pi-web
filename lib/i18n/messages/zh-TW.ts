@@ -126,6 +126,8 @@ export const zhTWLocale: LocalePlugin = {
     "schedules.create": "建立",
     "schedules.runs": "執行紀錄",
     "schedules.noRuns": "尚無執行",
+    "schedules.retryAttempt": "重試 {n}",
+    "schedules.retryAt": "將於 {time} 重試",
     "schedules.status.running": "執行中",
     "schedules.status.ok": "完成",
     "schedules.status.error": "失敗",

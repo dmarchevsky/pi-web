@@ -26,6 +26,10 @@ export interface ScheduleRun {
   sessionId?: string;
   status: ScheduleRunStatus;
   error?: string;
+  /** A retry of a run that failed on a transient model error: 1 for the first retry. */
+  attempt?: number;
+  /** On a failed run: when its retry is due. */
+  retryAt?: string;
 }
 
 export interface ScheduleJob {
@@ -49,6 +53,8 @@ export interface ScheduleJob {
 }
 
 export const MAX_SCHEDULE_RUNS = 20;
+/** Waits before each retry of a run that failed on a transient model error. */
+export const SCHEDULE_RETRY_DELAYS_MS = [5 * 60_000, 15 * 60_000] as const;
 export const MIN_SCHEDULE_INTERVAL_MS = 60_000;
 export const MAX_SCHEDULE_INTERVAL_MS = 366 * 24 * 60 * 60_000;
 export const MAX_SCHEDULE_NAME_LENGTH = 80;
