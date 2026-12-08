@@ -126,6 +126,8 @@ export const enMessages = {
   "schedules.create": "Create",
   "schedules.runs": "Runs",
   "schedules.noRuns": "No runs yet",
+  "schedules.retryAttempt": "Retry {n}",
+  "schedules.retryAt": "Retrying {time}",
   "schedules.status.running": "Running",
   "schedules.status.ok": "Done",
   "schedules.status.error": "Failed",

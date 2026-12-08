@@ -126,6 +126,8 @@ export const zhCNLocale: LocalePlugin = {
     "schedules.create": "创建",
     "schedules.runs": "运行记录",
     "schedules.noRuns": "暂无运行",
+    "schedules.retryAttempt": "重试 {n}",
+    "schedules.retryAt": "将于 {time} 重试",
     "schedules.status.running": "运行中",
     "schedules.status.ok": "完成",
     "schedules.status.error": "失败",

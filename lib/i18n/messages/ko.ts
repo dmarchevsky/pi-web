@@ -126,6 +126,8 @@ export const koLocale: LocalePlugin = {
     "schedules.create": "만들기",
     "schedules.runs": "실행 기록",
     "schedules.noRuns": "아직 실행되지 않았습니다",
+    "schedules.retryAttempt": "재시도 {n}",
+    "schedules.retryAt": "{time}에 재시도",
     "schedules.status.running": "실행 중",
     "schedules.status.ok": "완료",
     "schedules.status.error": "실패",
