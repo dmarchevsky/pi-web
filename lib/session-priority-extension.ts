@@ -81,7 +81,12 @@ export function createSessionPriorityExtension(): InlineExtension {
         unregister.get(id)?.();
         unregister.set(id, registerSessionPriority(id, {
           get: () => ({ priority: priority.get(id) ?? "normal", label: slug.get(id) || "session" }),
-          set: (level) => setPriority(id, level),
+          // A level the session already has, claimed on this branch, writes no new entry: a
+          // scheduled job sets it before every run. A fresh branch has no claim, so it gets one.
+          set: (level) => {
+            if (priority.get(id) === level && lastPriority(ctx.sessionManager.getBranch() as unknown[]) === level) return;
+            setPriority(id, level);
+          },
         }));
       });
 
@@ -127,7 +132,7 @@ export function createSessionPriorityExtension(): InlineExtension {
       });
 
       pi.registerCommand(SESSION_PRIORITY_COMMAND, {
-        description: "ollamaMQ session priority: /prio [normal|high|top]",
+        description: "ollamaMQ session priority: /prio [low|normal|high|top]",
         handler: async (args, ctx) => {
           const id = ctx.sessionManager.getSessionId();
           const arg = (args ?? "").trim();
@@ -137,7 +142,7 @@ export function createSessionPriorityExtension(): InlineExtension {
           }
           const level = parsePriority(arg);
           if (!level) {
-            ctx.ui.notify("usage: /prio normal|high|top", "error");
+            ctx.ui.notify("usage: /prio low|normal|high|top", "error");
             return;
           }
           setPriority(id, level);

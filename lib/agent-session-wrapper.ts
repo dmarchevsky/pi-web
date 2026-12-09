@@ -1674,7 +1674,7 @@ export class AgentSessionWrapper {
       case "set_session_priority": {
         // Fork-only (lib/session-priority-extension.ts): Session info's priority control, as /prio.
         const level = parsePriority(String(command.priority ?? ""));
-        if (!level) throw refusal("priority is normal, high or top", 400);
+        if (!level) throw refusal("priority is low, normal, high or top", 400);
         const handle = getSessionPriorityHandle(this.sessionId);
         if (!handle) throw refusal("Session priority is not available in this session", 409);
         handle.set(level);

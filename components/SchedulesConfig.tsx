@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useForkFeatures } from "@/hooks/useForkFeatures";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { shortenPath } from "@/lib/display-path";
 import { errorMessage } from "@/lib/errors";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import type { ModelsData } from "@/lib/models-cache";
+import { SESSION_PRIORITIES, type SessionPriority } from "@/lib/session-priority";
 import { getLastSettingsSelection, setLastSettingsSelection } from "@/lib/settings-navigation";
 import { THINKING_LEVELS } from "@/lib/thinking-levels";
 import { formatDuration, normalizeScheduleSpec, parseDuration, upcomingRunTimes } from "@/lib/schedule-time";
@@ -65,6 +67,8 @@ interface Draft {
   cwd: string;
   prompt: string;
   check: string;
+  /** "" leaves the session's own. */
+  priority: SessionPriority | "";
   enabled: boolean;
   type: ScheduleType;
   cron: string;
@@ -90,6 +94,7 @@ function emptyDraft(cwd: string, sessionId: string | null): Draft {
     cwd,
     prompt: "",
     check: "",
+    priority: "",
     enabled: true,
     type: "cron",
     cron: "0 9 * * 1-5",
@@ -110,6 +115,7 @@ function draftOf(job: ScheduleJobView): Draft {
     name: job.name,
     prompt: job.prompt,
     check: job.check ?? "",
+    priority: job.priority ?? "",
     enabled: job.enabled,
     type: job.schedule.type,
     cron: job.schedule.type === "cron" ? job.schedule.expr : base.cron,
@@ -139,6 +145,7 @@ function jobBody(draft: Draft) {
     prompt: draft.prompt,
     // "" removes a check the job had.
     check: draft.check,
+    priority: draft.priority,
     enabled: draft.enabled,
     schedule: scheduleOf(draft),
     target: draft.targetMode === "session"
@@ -187,6 +194,7 @@ export function SchedulesConfig({
   onOpenSession?: (session: SessionInfo) => void;
 }) {
   const { t, locale } = useI18n();
+  const forkFeatures = useForkFeatures();
   const isMobile = useIsMobile();
   const [data, setData] = useState<SchedulesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -556,6 +564,15 @@ export function SchedulesConfig({
                     )}
                   </div>
                 </ConfigField>
+
+                {forkFeatures.sessionPriority && (
+                  <ConfigField label={t("session.priority")}>
+                    <select aria-label={t("session.priority")} value={draft.priority} disabled={busy} onChange={(event) => update("priority", event.target.value as SessionPriority | "")} style={{ ...inputStyle, maxWidth: 240 }}>
+                      <option value="">{t("schedules.default")}</option>
+                      {SESSION_PRIORITIES.map((level) => <option key={level} value={level}>{t(`session.priority.${level}`)}</option>)}
+                    </select>
+                  </ConfigField>
+                )}
 
                 {selected && (
                   <ConfigField label={t("schedules.runs")}>

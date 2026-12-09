@@ -11,6 +11,7 @@ import { SESSION_PRIORITIES, type SessionPriority, type SessionPriorityState } f
 // as /prio would.
 
 const PRIORITY_KEYS: Record<SessionPriority, MessageKey> = {
+  low: "session.priority.low",
   normal: "session.priority.normal",
   high: "session.priority.high",
   top: "session.priority.top",
