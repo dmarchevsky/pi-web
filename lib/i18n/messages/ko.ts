@@ -115,6 +115,7 @@ export const koLocale: LocalePlugin = {
     "schedules.target.session": "기존 세션",
     "schedules.target.new": "실행마다 새 세션",
     "schedules.chooseSession": "세션 선택",
+    "schedules.freshContext": "매 실행마다 새 컨텍스트",
     "schedules.model": "모델",
     "schedules.thinking": "추론",
     "schedules.default": "기본값",

@@ -27,6 +27,8 @@ export interface ScheduledSession {
   isAlive(): boolean;
   isRunning(): boolean;
   send(command: Record<string, unknown>): Promise<unknown>;
+  /** Moves the leaf back to before the first user message, so the next prompt starts a new branch. */
+  startFreshBranch(): Promise<{ cancelled: boolean }>;
   onEvent(listener: (event: { type: string }) => void): () => void;
 }
 
@@ -53,6 +55,8 @@ const MAX_TIMER_MS = 2_147_483_647;
 // The events say when a run may have ended; this catches anything they miss.
 const RUN_POLL_MS = 15_000;
 const SESSION_GONE_ERROR = "The target session no longer exists";
+const SESSION_BUSY_ERROR = "The session was busy";
+const BRANCH_CANCELLED_ERROR = "An extension cancelled the move to a fresh branch";
 
 // A model error that an endpoint coming back would cure: network failures, timeouts,
 // overload and 5xx. pi has already spent its own short auto-retry on it by the time it
@@ -235,6 +239,17 @@ export class Scheduler {
       if (!session) {
         await this.finish(jobId, run, "error", SESSION_GONE_ERROR, { disable: true });
         return;
+      }
+      if (job.target.mode === "session" && job.target.freshContext) {
+        // A follow-up would land on the branch the session is running on, old context and all.
+        if (session.isRunning()) {
+          await this.finish(jobId, run, "skipped", SESSION_BUSY_ERROR);
+          return;
+        }
+        if ((await session.startFreshBranch()).cancelled) {
+          await this.finish(jobId, run, "error", BRANCH_CANCELLED_ERROR);
+          return;
+        }
       }
       run.session = session;
       this.syncHolds();

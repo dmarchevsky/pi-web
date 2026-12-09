@@ -115,6 +115,7 @@ export const enMessages = {
   "schedules.target.session": "Existing session",
   "schedules.target.new": "New session each run",
   "schedules.chooseSession": "Choose a session",
+  "schedules.freshContext": "Fresh context each run",
   "schedules.model": "Model",
   "schedules.thinking": "Reasoning",
   "schedules.default": "Default",

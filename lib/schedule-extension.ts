@@ -45,6 +45,9 @@ const parameters = Type.Object({
     description: "Required for add. cron: 5 fields 'min hour day month weekday' in the server's local time ('0 9 * * 1-5' = weekdays at 9:00), or 6 with seconds first. interval: a duration of at least 1m ('30m', '2h', '1d'). once: '+10m', '+2h' or an ISO time.",
   })),
   target: Type.Optional(stringEnum(["this_session", "new_session"] as const, "Where each run goes. this_session (default on add): sent to this chat, queued as a follow-up when busy. new_session: every run starts a fresh session in this workspace, listed in the sidebar.")),
+  fresh_context: Type.Optional(Type.Boolean({
+    description: "Session targets only: when true, each run starts a new branch from the session's start, so no earlier run is in its context; the session stays one sidebar entry. A run is skipped while the session is busy.",
+  })),
   model: Type.Optional(Type.String({ description: "new_session only: provider/modelId for the run's session. Defaults to the default model." })),
   thinking: Type.Optional(stringEnum(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const, "new_session only: reasoning level for the run's session.")),
 });
@@ -57,6 +60,7 @@ type Params = {
   type?: "cron" | "interval" | "once";
   schedule?: string;
   target?: "this_session" | "new_session";
+  fresh_context?: boolean;
   model?: string;
   thinking?: string;
 };
@@ -79,7 +83,14 @@ function scheduleDraft(params: Params): ScheduleDraft["schedule"] {
 function targetDraft(params: Params, ctx: ExtensionContext, fallback: "this_session" | undefined): ScheduleDraft["target"] {
   const target = params.target ?? fallback;
   if (target === undefined) return undefined;
-  if (target === "this_session") return { mode: "session", sessionId: ctx.sessionManager.getSessionId() };
+  if (target === "this_session") {
+    return {
+      mode: "session",
+      sessionId: ctx.sessionManager.getSessionId(),
+      ...(params.fresh_context ? { freshContext: true } : {}),
+    };
+  }
+  if (params.fresh_context) throw new Error("fresh_context is for session targets; a new session has no earlier context");
   const model = params.model?.trim();
   const separator = model ? model.indexOf("/") : -1;
   if (model && separator <= 0) throw new Error("model is provider/modelId");
@@ -90,11 +101,17 @@ function targetDraft(params: Params, ctx: ExtensionContext, fallback: "this_sess
   };
 }
 
+/** An update that sets only fresh_context: the job's own session target, switched. */
+function freshContextTarget(job: ScheduleJob, freshContext: boolean): ScheduleDraft["target"] {
+  if (job.target.mode !== "session") throw new Error("fresh_context is for session targets; a new session has no earlier context");
+  return { mode: "session", sessionId: job.target.sessionId, ...(freshContext ? { freshContext: true } : {}) };
+}
+
 function describeJob(job: ScheduleJob, ctx: ExtensionContext, now: number): string {
   const next = nextRunTime(job, now);
   const target = job.target.mode === "new"
     ? "new session each run"
-    : job.target.sessionId === ctx.sessionManager.getSessionId() ? "this session" : `session ${job.target.sessionId}`;
+    : `${job.target.sessionId === ctx.sessionManager.getSessionId() ? "this session" : `session ${job.target.sessionId}`}${job.target.freshContext ? ", fresh context each run" : ""}`;
   return [
     `- ${job.id} "${job.name}" ${job.enabled ? "enabled" : "disabled"}, ${describeScheduleSpec(job.schedule)}, ${target}`,
     `  next: ${next === null ? "none" : new Date(next).toISOString()}; runs: ${job.runCount}${job.lastStatus ? `; last: ${job.lastStatus}${job.lastError ? ` (${job.lastError})` : ""}` : ""}`,
@@ -134,7 +151,9 @@ async function runAction(params: Params, ctx: ExtensionContext): Promise<string>
         ...(params.name !== undefined ? { name: params.name } : {}),
         ...(params.prompt !== undefined ? { prompt: params.prompt } : {}),
         ...(params.schedule !== undefined ? { schedule: scheduleDraft(params) } : {}),
-        ...(params.target !== undefined ? { target: targetDraft(params, ctx, undefined) } : {}),
+        ...(params.target !== undefined
+          ? { target: targetDraft(params, ctx, undefined) }
+          : params.fresh_context !== undefined ? { target: freshContextTarget(job, params.fresh_context) } : {}),
       }, now);
       return `Updated:\n${describeJob(saved, ctx, now)}`;
     }

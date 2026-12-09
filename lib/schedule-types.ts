@@ -11,8 +11,12 @@ export type ScheduleSpec =
   | { type: "once"; at: string };
 
 export type ScheduleTarget =
-  /** Each run is a prompt to this session, queued as a follow-up while it is busy. */
-  | { mode: "session"; sessionId: string }
+  /**
+   * Each run is a prompt to this session, queued as a follow-up while it is busy. With
+   * `freshContext`, each run starts a new branch from before the session's first user
+   * message instead, so no earlier run is in its context; a busy session skips the run.
+   */
+  | { mode: "session"; sessionId: string; freshContext?: boolean }
   /** Each run starts a session of its own in the job's cwd. */
   | { mode: "new"; provider?: string; modelId?: string; thinkingLevel?: ThinkingLevel };
 

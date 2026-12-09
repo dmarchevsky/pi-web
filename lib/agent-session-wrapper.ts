@@ -1194,6 +1194,22 @@ export class AgentSessionWrapper {
   }
 
   /**
+   * Moves the leaf back to before the session's first user message, as navigating to it
+   * does, so the next prompt starts a new branch with no earlier messages in its context
+   * (a scheduled job's fresh context per run, docs/agents/schedules.md). The entries ahead
+   * of that message (model, thinking level) stay on the path; every earlier run stays in
+   * the file as a branch. Nothing to do in a session with no user message yet.
+   */
+  async startFreshBranch(): Promise<{ cancelled: boolean }> {
+    if (this.isRunning()) throw refusal("Cannot start a fresh branch while the session is running", 409);
+    const first = this.inner.sessionManager.getEntries()
+      .find((entry) => entry.type === "message" && entry.message.role === "user");
+    if (!first) return { cancelled: false };
+    this.ui.renewExtensionUiStop();
+    return this.navigateTreeKeepingToolSelection(first.id, {});
+  }
+
+  /**
    * pi restores the target branch's loadout from its transcript when it navigates the tree,
    * which can bring back coding tools the pinned preset leaves out and drop codemode, so a
    * normal session applies its selection again when the set changed, and otherwise keeps the

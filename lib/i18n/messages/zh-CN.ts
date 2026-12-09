@@ -115,6 +115,7 @@ export const zhCNLocale: LocalePlugin = {
     "schedules.target.session": "现有会话",
     "schedules.target.new": "每次新建会话",
     "schedules.chooseSession": "选择会话",
+    "schedules.freshContext": "每次运行使用全新上下文",
     "schedules.model": "模型",
     "schedules.thinking": "推理",
     "schedules.default": "默认",
