@@ -12,6 +12,7 @@ import {
   updateScheduleRun,
 } from "./schedule-store";
 import { nextRunTime } from "./schedule-time";
+import type { SessionPriority } from "./session-priority";
 import { runScheduleCheck, type ScheduleCheckOptions, type ScheduleCheckResult } from "./schedule-check";
 import {
   SCHEDULE_CHECK_OUTPUT_CHARS,
@@ -307,6 +308,19 @@ export class Scheduler {
     await this.startRun(job, run, prompt);
   }
 
+  /**
+   * Sets the job's ollamaMQ priority on the run's session before its prompt, on the branch
+   * the prompt goes to, so every request of the run carries it. With the priority switch off
+   * the session has no handle: the run goes ahead at the session's own level.
+   */
+  private async applyPriority(session: ScheduledSession, priority: SessionPriority): Promise<void> {
+    try {
+      await session.send({ type: "set_session_priority", priority });
+    } catch (error) {
+      console.warn(`[pi-web] a scheduled run could not set its session's priority: ${errorMessage(error)}`);
+    }
+  }
+
   /** Opens or starts the run's session and sends it the prompt. */
   private async startRun(job: ScheduleJob, run: ActiveRun, prompt: string, retry?: RetryOptions): Promise<void> {
     const jobId = job.id;
@@ -332,6 +346,7 @@ export class Scheduler {
           return;
         }
       }
+      if (job.priority) await this.applyPriority(session, job.priority);
       run.session = session;
       this.syncHolds();
       this.watch(jobId, run, session);

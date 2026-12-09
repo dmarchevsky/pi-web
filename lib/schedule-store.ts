@@ -8,6 +8,7 @@ import { serializeByKey } from "./key-serializer";
 import { readRegularFileText } from "./regular-file";
 import { errorCode, errorMessage } from "./errors";
 import { isThinkingLevel } from "./thinking-levels";
+import { parsePriority, type SessionPriority } from "./session-priority";
 import { normalizeScheduleSpec, ScheduleSpecError } from "./schedule-time";
 import {
   MAX_SCHEDULE_NAME_LENGTH,
@@ -141,6 +142,14 @@ function normalizeCheck(value: unknown): string | undefined {
   return check || undefined;
 }
 
+/** The job's session priority, or undefined for the session's own ("" or none). */
+function normalizePriority(value: unknown): SessionPriority | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const level = typeof value === "string" ? parsePriority(value) : undefined;
+  if (!level) throw new ScheduleInputError("priority is low, normal, high or top");
+  return level;
+}
+
 function normalizeCwd(value: unknown): string {
   const cwd = typeof value === "string" ? value.trim() : "";
   if (!cwd || !isAbsolute(cwd)) throw new ScheduleInputError("Choose the workspace folder");
@@ -172,6 +181,7 @@ export function createScheduleJob(
     cwd: normalizeCwd(draft.cwd),
     prompt,
     ...(check ? { check } : {}),
+    ...(normalizePriority(draft.priority) ? { priority: normalizePriority(draft.priority) } : {}),
     enabled: draft.enabled === undefined ? true : draft.enabled === true,
     schedule: normalizeSpec(draft.schedule, options.now),
     target: normalizeTarget(draft.target),
@@ -186,12 +196,14 @@ export function createScheduleJob(
 /** `job` with the draft's fields applied; fields the draft leaves out keep their value. */
 export function applyScheduleDraft(job: ScheduleJob, draft: ScheduleDraft, now: number): ScheduleJob {
   const prompt = draft.prompt === undefined ? job.prompt : normalizePrompt(draft.prompt);
-  const { check: previousCheck, ...rest } = job;
+  const { check: previousCheck, priority: previousPriority, ...rest } = job;
   const check = draft.check === undefined ? previousCheck : normalizeCheck(draft.check);
+  const priority = draft.priority === undefined ? previousPriority : normalizePriority(draft.priority);
   return {
     ...rest,
     prompt,
     ...(check ? { check } : {}),
+    ...(priority ? { priority } : {}),
     name: draft.name === undefined ? job.name : normalizeName(draft.name, prompt),
     cwd: draft.cwd === undefined ? job.cwd : normalizeCwd(draft.cwd),
     enabled: draft.enabled === undefined ? job.enabled : draft.enabled === true,
@@ -241,6 +253,7 @@ function readJob(value: unknown): ScheduleJob | null {
       cwd,
       prompt,
       ...(readCheck(value.check) ? { check: readCheck(value.check) } : {}),
+      ...(typeof value.priority === "string" && parsePriority(value.priority) ? { priority: parsePriority(value.priority) } : {}),
       enabled: value.enabled === true,
       schedule: normalizeScheduleSpec(value.schedule, Date.now(), { allowPastOnce: true }),
       target: normalizeTarget(value.target),

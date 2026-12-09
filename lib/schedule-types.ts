@@ -1,4 +1,5 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { SessionPriority } from "./session-priority";
 
 // Scheduled prompts (docs/agents/schedules.md). Shared by the server's store and
 // runner, the schedule_prompt tool, the API and Settings › Schedules: no Node APIs.
@@ -48,6 +49,11 @@ export interface ScheduleJob {
    * appended to the prompt, exit 1 skips the run, anything else fails it.
    */
   check?: string;
+  /**
+   * The ollamaMQ priority each run sets on its session before the prompt, as /prio does
+   * (docs/agents/session-priority.md); the session's own when undefined.
+   */
+  priority?: SessionPriority;
   enabled: boolean;
   schedule: ScheduleSpec;
   target: ScheduleTarget;
@@ -84,6 +90,8 @@ export interface ScheduleDraft {
   prompt?: unknown;
   /** A string; "" removes the job's check. */
   check?: unknown;
+  /** A level; "" leaves the session's own. */
+  priority?: unknown;
   enabled?: unknown;
   schedule?: unknown;
   target?: unknown;

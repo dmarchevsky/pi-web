@@ -23,7 +23,7 @@ Loaded in normal sessions, side chats, scheduled runs and subagent children; not
 
 ## Session info
 
-The control reads `GET /api/sessions/[id]/priority`: a live session answers from its extension's handle; any other is read from its file (`lastPriority()` and `deriveLabel()` over the branch) and never started. A session not saved yet (no file) shows nothing. Choosing a level posts `set_session_priority`, which starts the session as `/prio` would and appends the same entry.
+The control reads `GET /api/sessions/[id]/priority`: a live session answers from its extension's handle; any other is read from its file (`lastPriority()` and `deriveLabel()` over the branch) and never started. A session not saved yet (no file) shows nothing. Choosing a level posts `set_session_priority`, which starts the session as `/prio` would and appends the same entry. The handle skips a level the session already has and its branch already claims (a scheduled job's priority, set before every run: docs/agents/schedules.md); `/prio` itself always appends, as the package does.
 
 ## Switch
 

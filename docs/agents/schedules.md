@@ -56,6 +56,10 @@ A job's optional `check` is a shell command that runs before the agent, so a slo
 - **Retries** send the prompt the failed run sent (`RetryOptions.prompt`) without checking again: the slot's check already passed.
 - **Who sets it:** Settings › Schedules and the `schedule_prompt` tool's `check` (`""` removes it). The command later runs unattended outside any agent turn, so extension guards on `bash` never see it; that is accepted, as the agent can already run any command in the workspace.
 
+## Priority
+
+A job's optional `priority` (low, normal, high, top; none leaves the session's own) is the ollamaMQ level each run sets on its session (docs/agents/session-priority.md). The runner sends `set_session_priority` after the fresh-context move and before the prompt, so it is claimed on the branch the prompt goes to (it survives a reload) and every request of the run carries it, the first included. Asking the agent to run `/prio` cannot do this: the model has no tool for a slash command, and its first request has gone out by then. The handle writes no entry when the session already has the level, claimed on its branch, so a recurring job does not add one per run. With the priority switch off the session has no handle: the refusal is logged and the run goes ahead at the session's own level. Settings › Schedules shows the field only while that switch is on; the tool's `priority` takes `session` for none.
+
 ## Tool
 
 `schedule_prompt` belongs to the inline extension `pi-web-schedules`. It is scoped to the session's cwd, and `target` defaults to this session. Any other extension that registers `schedule_prompt`, such as pi-schedule-prompt from the user's packages, is left out of pi-web sessions along with its conflict errors. This is the same pattern `preferPiWebSubagentExtension` uses for `pi-subagents`. Without it, the extension's own timers would fire the same jobs a second time.
