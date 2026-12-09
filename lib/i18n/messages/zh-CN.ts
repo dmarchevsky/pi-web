@@ -386,6 +386,7 @@ export const zhCNLocale: LocalePlugin = {
     "session.ollamaSection": "ollamaMQ",
     "session.priorityLabel": "标签",
     "session.priority": "优先级",
+    "session.priority.low": "低",
     "session.priority.normal": "普通",
     "session.priority.high": "高",
     "session.priority.top": "最高",

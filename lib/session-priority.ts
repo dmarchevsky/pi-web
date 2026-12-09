@@ -2,9 +2,13 @@
 // pi-session extension (github.com/dmarchevsky/pi-session) built into pi-web. Pure functions,
 // shared by the extension, the API route and tests, plus the registry of live sessions.
 
-export type SessionPriority = "normal" | "high" | "top";
+/**
+ * `low` is pi-web's own: ollamaMQ reads only `high` and `top` and treats `low` as normal, and
+ * the pi-session package's `/prio` refuses it (a session set low there reads as normal).
+ */
+export type SessionPriority = "low" | "normal" | "high" | "top";
 
-export const SESSION_PRIORITIES: readonly SessionPriority[] = ["normal", "high", "top"];
+export const SESSION_PRIORITIES: readonly SessionPriority[] = ["low", "normal", "high", "top"];
 
 /** The custom entry `/prio` appends; the same type the pi-session package writes. */
 export const SESSION_PRIORITY_ENTRY = "pi-session";
@@ -27,7 +31,7 @@ export function slugify(text: string): string {
 
 export function parsePriority(text: string): SessionPriority | undefined {
   const value = text.trim().toLowerCase();
-  return value === "normal" || value === "high" || value === "top" ? value : undefined;
+  return (SESSION_PRIORITIES as readonly string[]).includes(value) ? value as SessionPriority : undefined;
 }
 
 export function firstWords(text: string): string {

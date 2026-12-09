@@ -386,6 +386,7 @@ export const enMessages = {
   "session.ollamaSection": "ollamaMQ",
   "session.priorityLabel": "Label",
   "session.priority": "Priority",
+  "session.priority.low": "Low",
   "session.priority.normal": "Normal",
   "session.priority.high": "High",
   "session.priority.top": "Top",
