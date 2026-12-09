@@ -92,6 +92,7 @@ export const enMessages = {
   "schedules.name": "Name",
   "schedules.workspace": "Workspace",
   "schedules.prompt": "Prompt",
+  "schedules.check": "Check script",
   "schedules.when": "When",
   "schedules.type.cron": "Cron",
   "schedules.type.interval": "Every",

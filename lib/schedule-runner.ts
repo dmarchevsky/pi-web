@@ -12,7 +12,16 @@ import {
   updateScheduleRun,
 } from "./schedule-store";
 import { nextRunTime } from "./schedule-time";
-import { SCHEDULE_RETRY_DELAYS_MS, scheduledSessionName, type ScheduleJob, type ScheduleRunStatus } from "./schedule-types";
+import { runScheduleCheck, type ScheduleCheckOptions, type ScheduleCheckResult } from "./schedule-check";
+import {
+  SCHEDULE_CHECK_OUTPUT_CHARS,
+  SCHEDULE_CHECK_PROMPT_CHARS,
+  SCHEDULE_CHECK_TIMEOUT_MS,
+  SCHEDULE_RETRY_DELAYS_MS,
+  scheduledSessionName,
+  type ScheduleJob,
+  type ScheduleRunStatus,
+} from "./schedule-types";
 
 // The server's scheduler for scheduled prompts (docs/agents/schedules.md). One
 // per process, on globalThis: it arms a timer per enabled job, re-arms after
@@ -44,6 +53,8 @@ export interface SchedulerDeps {
   holdSession(sessionId: string): () => void;
   /** The schedules file; the default one when undefined. */
   storePath?: string;
+  /** Runs a job's check script; runScheduleCheck when undefined. */
+  runCheck?(command: string, options: ScheduleCheckOptions): Promise<ScheduleCheckResult>;
   /** Settings › General's Scheduled prompts switch (lib/fork-features.ts); on when undefined. */
   isEnabled?(): boolean;
 }
@@ -55,6 +66,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 // The events say when a run may have ended; this catches anything they miss.
 const RUN_POLL_MS = 15_000;
 const SESSION_GONE_ERROR = "The target session no longer exists";
+const CHECK_SKIPPED = "Nothing to do";
 const SESSION_BUSY_ERROR = "The session was busy";
 const BRANCH_CANCELLED_ERROR = "An extension cancelled the move to a fresh branch";
 
@@ -62,6 +74,24 @@ const BRANCH_CANCELLED_ERROR = "An extension cancelled the move to a fresh branc
 // overload and 5xx. pi has already spent its own short auto-retry on it by the time it
 // ends the run; the scheduler's retries cover a longer outage, such as an endpoint reboot.
 const TRANSIENT_MODEL_ERROR = /UND_ERR_|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|timed? ?out|other side closed|socket hang up|fetch failed|network error|overloaded|unavailable|rate.?limit|too many requests|(?:^|[^0-9])(?:429|5\d\d)(?:[^0-9]|$)/i;
+
+/** What a check script is told about its job. */
+function checkEnv(job: ScheduleJob): Record<string, string> {
+  const lastOk = [...job.runs].reverse().find((run) => run.status === "ok");
+  return {
+    PI_WEB_SCHEDULE_ID: job.id,
+    PI_WEB_SCHEDULE_NAME: job.name,
+    ...(lastOk ? { PI_WEB_SCHEDULE_LAST_OK_AT: lastOk.at } : {}),
+  };
+}
+
+/** The prompt with what the check printed, so the agent knows what it found. */
+export function withCheckOutput(prompt: string, stdout: string): string {
+  const found = stdout.trim();
+  if (!found) return prompt;
+  const kept = found.length > SCHEDULE_CHECK_PROMPT_CHARS ? `…${found.slice(-SCHEDULE_CHECK_PROMPT_CHARS)}` : found;
+  return `${prompt}\n\nCheck output:\n${kept}`;
+}
 
 export function isTransientModelError(message: string): boolean {
   return TRANSIENT_MODEL_ERROR.test(message);
@@ -78,12 +108,18 @@ interface ActiveRun {
   attempt: number;
   /** Run now started it. */
   manual: boolean;
+  /** The prompt sent, the check's output appended. */
+  prompt?: string;
+  /** The end of the check's output, kept on the run. */
+  checkOutput?: string;
 }
 
 /** How a retry fires: which try it is, and the failed run's session to prompt again. */
 interface RetryOptions {
   attempt: number;
   session?: ScheduledSession;
+  /** The prompt the failed run sent, with its check's output. */
+  prompt?: string;
 }
 
 export class Scheduler {
@@ -230,6 +266,51 @@ export class Scheduler {
       this.active.delete(jobId);
       return;
     }
+    // A retry's check already passed for its slot: it sends the prompt that check made.
+    if (job.check && !retry) {
+      // The check can take minutes: Run now answers once the run has started, as without one.
+      void this.checkThenStart(job, run);
+      return;
+    }
+    await this.startRun(job, run, retry?.prompt ?? job.prompt, retry);
+  }
+
+  /** Runs the job's check script, then the agent when the check says there is work. */
+  private async checkThenStart(job: ScheduleJob, run: ActiveRun): Promise<void> {
+    let prompt: string;
+    try {
+      const result = await (this.deps.runCheck ?? runScheduleCheck)(job.check!, {
+        cwd: job.cwd,
+        env: checkEnv(job),
+        timeoutMs: SCHEDULE_CHECK_TIMEOUT_MS,
+      });
+      const output = result.output.trim();
+      if (output) run.checkOutput = output.slice(-SCHEDULE_CHECK_OUTPUT_CHARS);
+      if (result.outcome === "skip") {
+        await this.finish(job.id, run, "skipped", CHECK_SKIPPED);
+        return;
+      }
+      if (result.outcome === "error") {
+        await this.finish(job.id, run, "error", result.error ?? "The check failed");
+        return;
+      }
+      prompt = withCheckOutput(job.prompt, result.stdout);
+    } catch (error) {
+      await this.finish(job.id, run, "error", errorMessage(error));
+      return;
+    }
+    // Switched off while the check ran: no agent run starts.
+    if (!this.isEnabled()) {
+      await this.finish(job.id, run, "error", TURNED_OFF_ERROR);
+      return;
+    }
+    await this.startRun(job, run, prompt);
+  }
+
+  /** Opens or starts the run's session and sends it the prompt. */
+  private async startRun(job: ScheduleJob, run: ActiveRun, prompt: string, retry?: RetryOptions): Promise<void> {
+    const jobId = job.id;
+    run.prompt = prompt;
     try {
       // A new-session job's retry prompts the session the failed run made, not another.
       const reused = retry?.session?.isAlive() ? retry.session : undefined;
@@ -257,11 +338,14 @@ export class Scheduler {
       if (job.target.mode === "new" && !reused) {
         await session.send({ type: "set_session_name", name: scheduledSessionName(job.name) });
       }
-      await updateScheduleRun(job.id, runId, { sessionId: session.sessionId }, {}, this.deps.storePath);
+      await updateScheduleRun(job.id, run.runId, {
+        sessionId: session.sessionId,
+        ...(run.checkOutput ? { checkOutput: run.checkOutput } : {}),
+      }, {}, this.deps.storePath);
       // A busy session gets it as a follow-up, as pi-schedule-prompt delivers it.
       await session.send({
         type: "prompt",
-        message: job.prompt,
+        message: prompt,
         ...(session.isRunning() ? { streamingBehavior: "followUp" } : {}),
       });
       this.check(jobId, run);
@@ -341,6 +425,7 @@ export class Scheduler {
         status,
         finishedAt: new Date(this.deps.now()).toISOString(),
         ...(error ? { error } : {}),
+        ...(run.checkOutput ? { checkOutput: run.checkOutput } : {}),
         ...(retryAt !== null ? { retryAt: new Date(retryAt).toISOString() } : {}),
       }, options, this.deps.storePath);
     } catch (cause) {
@@ -363,7 +448,7 @@ export class Scheduler {
     const due = now + delay;
     const nextSlot = job.enabled ? nextRunTime(job, now) : null;
     if (nextSlot !== null && nextSlot <= due) return null;
-    const retry: RetryOptions = { attempt: run.attempt + 1, session: run.session };
+    const retry: RetryOptions = { attempt: run.attempt + 1, session: run.session, prompt: run.prompt };
     this.clearRetry(jobId);
     const handle = this.deps.setTimer(() => {
       if (this.retryTimers.get(jobId) !== handle) return;

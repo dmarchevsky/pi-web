@@ -64,6 +64,7 @@ interface Draft {
   name: string;
   cwd: string;
   prompt: string;
+  check: string;
   enabled: boolean;
   type: ScheduleType;
   cron: string;
@@ -88,6 +89,7 @@ function emptyDraft(cwd: string, sessionId: string | null): Draft {
     name: "",
     cwd,
     prompt: "",
+    check: "",
     enabled: true,
     type: "cron",
     cron: "0 9 * * 1-5",
@@ -107,6 +109,7 @@ function draftOf(job: ScheduleJobView): Draft {
     ...base,
     name: job.name,
     prompt: job.prompt,
+    check: job.check ?? "",
     enabled: job.enabled,
     type: job.schedule.type,
     cron: job.schedule.type === "cron" ? job.schedule.expr : base.cron,
@@ -134,6 +137,8 @@ function jobBody(draft: Draft) {
     name: draft.name,
     cwd: draft.cwd,
     prompt: draft.prompt,
+    // "" removes a check the job had.
+    check: draft.check,
     enabled: draft.enabled,
     schedule: scheduleOf(draft),
     target: draft.targetMode === "session"
@@ -460,6 +465,18 @@ export function SchedulesConfig({
                   />
                 </ConfigField>
 
+                <ConfigField label={t("schedules.check")}>
+                  <input
+                    aria-label={t("schedules.check")}
+                    value={draft.check}
+                    disabled={busy}
+                    spellCheck={false}
+                    placeholder="./scripts/has-work.sh"
+                    onChange={(event) => update("check", event.target.value)}
+                    style={{ ...inputStyle, fontFamily: "var(--font-mono)" }}
+                  />
+                </ConfigField>
+
                 <ConfigField label={t("schedules.when")}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <ConfigScopeSwitch<ScheduleType>
@@ -549,7 +566,7 @@ export function SchedulesConfig({
                         {[...selected.runs].reverse().map((run) => (
                           <div key={run.id} style={{ display: "flex", alignItems: "baseline", gap: 10, fontSize: 12, minWidth: 0 }}>
                             <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{formatTime(run.at)}</span>
-                            <span style={{ color: STATUS_COLOR[run.status], whiteSpace: "nowrap" }}>{t(`schedules.status.${run.status}`)}</span>
+                            <span style={{ color: STATUS_COLOR[run.status], whiteSpace: "nowrap" }} title={run.checkOutput}>{t(`schedules.status.${run.status}`)}</span>
                             {run.attempt && <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{t("schedules.retryAttempt", { n: run.attempt })}</span>}
                             {run.retryAt && run === selected.runs[selected.runs.length - 1] && !selected.running && (
                               <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{t("schedules.retryAt", { time: formatTime(run.retryAt) })}</span>

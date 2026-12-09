@@ -2,7 +2,7 @@
 
 Upstream declines schedulers (CONTRIBUTING.md, "Out of scope"), so this feature lives only in the dmarchevsky fork. Keep it in its own files and touch shared files as little as possible, so upstream merges stay easy.
 
-Files: `lib/schedule-types.ts`, `lib/schedule-time.ts`, `lib/schedule-store.ts`, `lib/schedule-runner.ts`, `lib/schedule-extension.ts`, `app/api/schedules/route.ts`, `components/SchedulesConfig.tsx`. Hooks in shared files:
+Files: `lib/schedule-types.ts`, `lib/schedule-time.ts`, `lib/schedule-check.ts`, `lib/schedule-store.ts`, `lib/schedule-runner.ts`, `lib/schedule-extension.ts`, `app/api/schedules/route.ts`, `components/SchedulesConfig.tsx`. Hooks in shared files:
 - the scheduler start in `instrumentation-node.ts`;
 - `createScheduleExtension()` and `preferPiWebScheduleExtension()` in `lib/rpc-manager.ts`;
 - the `schedules` section in `lib/settings-navigation.ts` and `components/SettingsPanel.tsx`;
@@ -45,6 +45,16 @@ Every write in this process calls the `onSchedulesChanged` listeners, which live
   - every session a run is still using.
 
   A finished new-mode run's session then idles out normally, so per-run sessions don't pile up in memory.
+
+## Check script
+
+A job's optional `check` is a shell command that runs before the agent, so a slot with nothing to do (no new release for a sync job, say) costs no model turn (`lib/schedule-check.ts`).
+- **Verdict:** exit 0 runs the agent; exit 1 records the run `skipped` with "Nothing to do"; any other exit, a signal, a failed spawn or the 2-minute timeout (`SCHEDULE_CHECK_TIMEOUT_MS`) fails it. A failed check is not a model error, so it is never retried.
+- **Prompt:** on exit 0, trimmed stdout (the last 8000 chars) is appended to the prompt under `Check output:`, so the agent is told what was found. The end of the combined output (2000 chars) is kept on the run as `checkOutput`, the status's tooltip in Settings › Schedules.
+- **Process:** `$SHELL -c` (else `/bin/sh`) in the job's cwd, stdin closed, in its own process group so a timeout ends whatever it started (SIGTERM, then SIGKILL after 2 s); `shell: true` on Windows. Env adds `PI_WEB_SCHEDULE_ID`, `PI_WEB_SCHEDULE_NAME`, and `PI_WEB_SCHEDULE_LAST_OK_AT` (the newest `ok` run's `at`), so a script can ask "anything since the last successful run?" without keeping state.
+- **Order:** the run is recorded `running` (overlap and holds as for any run), then the check runs before any session is opened or started: a skipped slot loads no wrapper. The check runs detached from `fire()`, so Run now answers at once rather than after the check. The fresh-context busy test comes after it. The feature switched off during the check fails the run.
+- **Retries** send the prompt the failed run sent (`RetryOptions.prompt`) without checking again: the slot's check already passed.
+- **Who sets it:** Settings › Schedules and the `schedule_prompt` tool's `check` (`""` removes it). The command later runs unattended outside any agent turn, so extension guards on `bash` never see it; that is accepted, as the agent can already run any command in the workspace.
 
 ## Tool
 
