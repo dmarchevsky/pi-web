@@ -115,6 +115,7 @@ export const zhTWLocale: LocalePlugin = {
     "schedules.target.session": "現有工作階段",
     "schedules.target.new": "每次新增工作階段",
     "schedules.chooseSession": "選擇工作階段",
+    "schedules.freshContext": "每次執行使用全新上下文",
     "schedules.model": "模型",
     "schedules.thinking": "推理",
     "schedules.default": "預設",

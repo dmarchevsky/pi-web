@@ -72,6 +72,7 @@ interface Draft {
   onceAt: string;
   targetMode: TargetMode;
   sessionId: string;
+  freshContext: boolean;
   model: { provider: string; modelId: string } | null;
   thinkingLevel: string;
 }
@@ -94,6 +95,7 @@ function emptyDraft(cwd: string, sessionId: string | null): Draft {
     onceAt: toLocalInput(Date.now() + 60 * 60_000),
     targetMode: sessionId ? "session" : "new",
     sessionId: sessionId ?? "",
+    freshContext: false,
     model: null,
     thinkingLevel: "",
   };
@@ -112,6 +114,7 @@ function draftOf(job: ScheduleJobView): Draft {
     onceAt: job.schedule.type === "once" ? toLocalInput(Date.parse(job.schedule.at)) : base.onceAt,
     targetMode: job.target.mode,
     sessionId: job.target.mode === "session" ? job.target.sessionId : "",
+    freshContext: job.target.mode === "session" && job.target.freshContext === true,
     model: job.target.mode === "new" && job.target.provider && job.target.modelId
       ? { provider: job.target.provider, modelId: job.target.modelId }
       : null,
@@ -134,7 +137,7 @@ function jobBody(draft: Draft) {
     enabled: draft.enabled,
     schedule: scheduleOf(draft),
     target: draft.targetMode === "session"
-      ? { mode: "session", sessionId: draft.sessionId }
+      ? { mode: "session", sessionId: draft.sessionId, ...(draft.freshContext ? { freshContext: true } : {}) }
       : {
           mode: "new",
           ...(draft.model ? { provider: draft.model.provider, modelId: draft.model.modelId } : {}),
@@ -500,11 +503,17 @@ export function SchedulesConfig({
                       onChange={(mode) => update("targetMode", mode)}
                     />
                     {draft.targetMode === "session" ? (
-                      <select aria-label={t("schedules.target.session")} value={draft.sessionId} disabled={busy} onChange={(event) => update("sessionId", event.target.value)} style={inputStyle}>
-                        <option value="" disabled>{t("schedules.chooseSession")}</option>
-                        {targetSessionMissing && <option value={draft.sessionId}>{t("schedules.sessionUnknown", { id: draft.sessionId.slice(0, 8) })}</option>}
-                        {sessionChoices.map((session) => <option key={session.id} value={session.id}>{sessionLabel(session)}</option>)}
-                      </select>
+                      <>
+                        <select aria-label={t("schedules.target.session")} value={draft.sessionId} disabled={busy} onChange={(event) => update("sessionId", event.target.value)} style={inputStyle}>
+                          <option value="" disabled>{t("schedules.chooseSession")}</option>
+                          {targetSessionMissing && <option value={draft.sessionId}>{t("schedules.sessionUnknown", { id: draft.sessionId.slice(0, 8) })}</option>}
+                          {sessionChoices.map((session) => <option key={session.id} value={session.id}>{sessionLabel(session)}</option>)}
+                        </select>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
+                          <ConfigSwitch checked={draft.freshContext} disabled={busy} size="small" label={t("schedules.freshContext")} onChange={(checked) => update("freshContext", checked)} />
+                          <span aria-hidden="true">{t("schedules.freshContext")}</span>
+                        </div>
+                      </>
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.5fr) minmax(120px, 0.75fr)", gap: 12 }}>
                         <ConfigField label={t("schedules.model")}>

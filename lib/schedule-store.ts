@@ -97,7 +97,7 @@ function normalizeTarget(value: unknown): ScheduleTarget {
   if (value.mode === "session") {
     const sessionId = typeof value.sessionId === "string" ? value.sessionId.trim() : "";
     if (!SESSION_ID_PATTERN.test(sessionId)) throw new ScheduleInputError("Choose the session the prompt is sent to");
-    return { mode: "session", sessionId };
+    return { mode: "session", sessionId, ...(value.freshContext === true ? { freshContext: true } : {}) };
   }
   if (value.mode === "new") {
     const provider = typeof value.provider === "string" ? value.provider.trim() : "";
