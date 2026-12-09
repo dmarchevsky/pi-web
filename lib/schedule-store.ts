@@ -11,6 +11,7 @@ import { isThinkingLevel } from "./thinking-levels";
 import { normalizeScheduleSpec, ScheduleSpecError } from "./schedule-time";
 import {
   MAX_SCHEDULE_NAME_LENGTH,
+  MAX_SCHEDULE_CHECK_LENGTH,
   MAX_SCHEDULE_PROMPT_LENGTH,
   MAX_SCHEDULE_RUNS,
   type ScheduleDraft,
@@ -131,6 +132,15 @@ function normalizePrompt(value: unknown): string {
   return prompt;
 }
 
+/** The job's check command, or undefined for none (blank). */
+function normalizeCheck(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new ScheduleInputError("check is a shell command");
+  const check = value.trim();
+  if (check.length > MAX_SCHEDULE_CHECK_LENGTH) throw new ScheduleInputError(`A check is at most ${MAX_SCHEDULE_CHECK_LENGTH} characters`);
+  return check || undefined;
+}
+
 function normalizeCwd(value: unknown): string {
   const cwd = typeof value === "string" ? value.trim() : "";
   if (!cwd || !isAbsolute(cwd)) throw new ScheduleInputError("Choose the workspace folder");
@@ -155,11 +165,13 @@ export function createScheduleJob(
   options: { now: number; createdBy: ScheduleJob["createdBy"]; createdInSession?: string; id?: string },
 ): ScheduleJob {
   const prompt = normalizePrompt(draft.prompt);
+  const check = normalizeCheck(draft.check);
   return {
     id: options.id ?? randomUUID(),
     name: normalizeName(draft.name, prompt),
     cwd: normalizeCwd(draft.cwd),
     prompt,
+    ...(check ? { check } : {}),
     enabled: draft.enabled === undefined ? true : draft.enabled === true,
     schedule: normalizeSpec(draft.schedule, options.now),
     target: normalizeTarget(draft.target),
@@ -174,9 +186,12 @@ export function createScheduleJob(
 /** `job` with the draft's fields applied; fields the draft leaves out keep their value. */
 export function applyScheduleDraft(job: ScheduleJob, draft: ScheduleDraft, now: number): ScheduleJob {
   const prompt = draft.prompt === undefined ? job.prompt : normalizePrompt(draft.prompt);
+  const { check: previousCheck, ...rest } = job;
+  const check = draft.check === undefined ? previousCheck : normalizeCheck(draft.check);
   return {
-    ...job,
+    ...rest,
     prompt,
+    ...(check ? { check } : {}),
     name: draft.name === undefined ? job.name : normalizeName(draft.name, prompt),
     cwd: draft.cwd === undefined ? job.cwd : normalizeCwd(draft.cwd),
     enabled: draft.enabled === undefined ? job.enabled : draft.enabled === true,
@@ -199,7 +214,17 @@ function readRun(value: unknown): ScheduleRun | null {
     ...(optionalString(value.error) ? { error: value.error as string } : {}),
     ...(Number.isSafeInteger(value.attempt) && (value.attempt as number) > 0 ? { attempt: value.attempt as number } : {}),
     ...(optionalString(value.retryAt) ? { retryAt: value.retryAt as string } : {}),
+    ...(optionalString(value.checkOutput) ? { checkOutput: value.checkOutput as string } : {}),
   };
+}
+
+/** A stored job's check; a hand-edited one that is too long is dropped, not the job. */
+function readCheck(value: unknown): string | undefined {
+  try {
+    return normalizeCheck(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A stored job, or null when it is malformed (a hand edit gone wrong): that job is skipped, the rest load. */
@@ -215,6 +240,7 @@ function readJob(value: unknown): ScheduleJob | null {
       name: normalizeName(value.name, prompt),
       cwd,
       prompt,
+      ...(readCheck(value.check) ? { check: readCheck(value.check) } : {}),
       enabled: value.enabled === true,
       schedule: normalizeScheduleSpec(value.schedule, Date.now(), { allowPastOnce: true }),
       target: normalizeTarget(value.target),
@@ -392,7 +418,7 @@ export function recordScheduleRun(
 export function updateScheduleRun(
   id: string,
   runId: string,
-  patch: { status?: ScheduleRunStatus; error?: string; sessionId?: string; finishedAt?: string; retryAt?: string },
+  patch: { status?: ScheduleRunStatus; error?: string; sessionId?: string; finishedAt?: string; retryAt?: string; checkOutput?: string },
   options: { disable?: boolean } = {},
   path?: string,
 ): Promise<ScheduleJob | null> {
@@ -405,6 +431,7 @@ export function updateScheduleRun(
     if (patch.sessionId) run.sessionId = patch.sessionId;
     if (patch.error) run.error = patch.error;
     if (patch.retryAt) run.retryAt = patch.retryAt;
+    if (patch.checkOutput) run.checkOutput = patch.checkOutput;
     // Only the newest run speaks for the job.
     if (job.runs[job.runs.length - 1] === run) {
       job.lastStatus = run.status;

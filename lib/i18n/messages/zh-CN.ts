@@ -92,6 +92,7 @@ export const zhCNLocale: LocalePlugin = {
     "schedules.name": "名称",
     "schedules.workspace": "工作区",
     "schedules.prompt": "提示词",
+    "schedules.check": "检查脚本",
     "schedules.when": "时间",
     "schedules.type.cron": "Cron",
     "schedules.type.interval": "间隔",

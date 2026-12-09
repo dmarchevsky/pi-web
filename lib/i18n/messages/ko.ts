@@ -92,6 +92,7 @@ export const koLocale: LocalePlugin = {
     "schedules.name": "이름",
     "schedules.workspace": "작업 공간",
     "schedules.prompt": "프롬프트",
+    "schedules.check": "확인 스크립트",
     "schedules.when": "실행 시점",
     "schedules.type.cron": "Cron",
     "schedules.type.interval": "반복",

@@ -34,6 +34,8 @@ export interface ScheduleRun {
   attempt?: number;
   /** On a failed run: when its retry is due. */
   retryAt?: string;
+  /** The end of the job's check script's output, stdout and stderr together. */
+  checkOutput?: string;
 }
 
 export interface ScheduleJob {
@@ -41,6 +43,11 @@ export interface ScheduleJob {
   name: string;
   cwd: string;
   prompt: string;
+  /**
+   * A shell command run in `cwd` before each run: exit 0 runs the agent with its stdout
+   * appended to the prompt, exit 1 skips the run, anything else fails it.
+   */
+  check?: string;
   enabled: boolean;
   schedule: ScheduleSpec;
   target: ScheduleTarget;
@@ -63,12 +70,20 @@ export const MIN_SCHEDULE_INTERVAL_MS = 60_000;
 export const MAX_SCHEDULE_INTERVAL_MS = 366 * 24 * 60 * 60_000;
 export const MAX_SCHEDULE_NAME_LENGTH = 80;
 export const MAX_SCHEDULE_PROMPT_LENGTH = 32_000;
+export const MAX_SCHEDULE_CHECK_LENGTH = 4_000;
+export const SCHEDULE_CHECK_TIMEOUT_MS = 120_000;
+/** The most of a check's stdout appended to the prompt. */
+export const SCHEDULE_CHECK_PROMPT_CHARS = 8_000;
+/** The most of a check's output kept on its run. */
+export const SCHEDULE_CHECK_OUTPUT_CHARS = 2_000;
 
 /** What a client sends to create or edit a job; every field is checked by `normalizeScheduleDraft`. */
 export interface ScheduleDraft {
   name?: unknown;
   cwd?: unknown;
   prompt?: unknown;
+  /** A string; "" removes the job's check. */
+  check?: unknown;
   enabled?: unknown;
   schedule?: unknown;
   target?: unknown;

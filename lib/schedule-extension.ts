@@ -40,6 +40,9 @@ const parameters = Type.Object({
   prompt: Type.Optional(Type.String({
     description: "Required for add. The message sent when the job fires. Sent to this chat it arrives as a user message, so write it as an instruction to yourself; a new session has no history, so include every detail it needs.",
   })),
+  check: Type.Optional(Type.String({
+    description: "Optional shell command run in this workspace before each run, so a run with nothing to do costs no turn. Exit 0: the run goes ahead, and what the command printed to stdout is appended to the prompt under 'Check output:'. Exit 1: nothing to do, the run is skipped. Any other exit, or 2 minutes without finishing: the run fails. It sees PI_WEB_SCHEDULE_ID, PI_WEB_SCHEDULE_NAME and PI_WEB_SCHEDULE_LAST_OK_AT (the last successful run's ISO time). On update, an empty string removes it.",
+  })),
   type: Type.Optional(stringEnum(["cron", "interval", "once"] as const, "How 'schedule' is read. Inferred when omitted: +10m or an ISO time is once, 30m/2h/1d is interval, anything else cron.")),
   schedule: Type.Optional(Type.String({
     description: "Required for add. cron: 5 fields 'min hour day month weekday' in the server's local time ('0 9 * * 1-5' = weekdays at 9:00), or 6 with seconds first. interval: a duration of at least 1m ('30m', '2h', '1d'). once: '+10m', '+2h' or an ISO time.",
@@ -57,6 +60,7 @@ type Params = {
   id?: string;
   name?: string;
   prompt?: string;
+  check?: string;
   type?: "cron" | "interval" | "once";
   schedule?: string;
   target?: "this_session" | "new_session";
@@ -116,6 +120,7 @@ function describeJob(job: ScheduleJob, ctx: ExtensionContext, now: number): stri
     `- ${job.id} "${job.name}" ${job.enabled ? "enabled" : "disabled"}, ${describeScheduleSpec(job.schedule)}, ${target}`,
     `  next: ${next === null ? "none" : new Date(next).toISOString()}; runs: ${job.runCount}${job.lastStatus ? `; last: ${job.lastStatus}${job.lastError ? ` (${job.lastError})` : ""}` : ""}`,
     `  prompt: ${job.prompt.length > 200 ? `${job.prompt.slice(0, 200)}…` : job.prompt}`,
+    ...(job.check ? [`  check: ${job.check}`] : []),
   ].join("\n");
 }
 
@@ -139,6 +144,7 @@ async function runAction(params: Params, ctx: ExtensionContext): Promise<string>
         name: params.name,
         cwd: ctx.cwd,
         prompt: params.prompt,
+        ...(params.check !== undefined ? { check: params.check } : {}),
         schedule: scheduleDraft(params),
         target: targetDraft(params, ctx, "this_session"),
       }, { now, createdBy: "agent", createdInSession: ctx.sessionManager.getSessionId() });
@@ -150,6 +156,7 @@ async function runAction(params: Params, ctx: ExtensionContext): Promise<string>
       const saved = await updateSchedule(job.id, {
         ...(params.name !== undefined ? { name: params.name } : {}),
         ...(params.prompt !== undefined ? { prompt: params.prompt } : {}),
+        ...(params.check !== undefined ? { check: params.check } : {}),
         ...(params.schedule !== undefined ? { schedule: scheduleDraft(params) } : {}),
         ...(params.target !== undefined
           ? { target: targetDraft(params, ctx, undefined) }
