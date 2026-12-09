@@ -172,3 +172,21 @@ export function preferPiWebSessionPriorityExtension(base: LoadExtensionsResult):
     errors: base.errors.filter((error) => !others.has(error.path)),
   };
 }
+
+/**
+ * What a subagent child loads for its session headers: the extension, and the override that
+ * leaves out an installed pi-session package after the profile's own scope. Spawn
+ * (lib/subagent-runtime.ts) and reopen (lib/rpc-manager.ts) build a child's loader apart, so
+ * both take it from here; a child spawned without it sent no x-session-* headers at all.
+ */
+export function subagentSessionPriorityLoader(enabled: boolean): {
+  factories: InlineExtension[];
+  wrapOverride: (
+    override?: (base: LoadExtensionsResult) => LoadExtensionsResult,
+  ) => (base: LoadExtensionsResult) => LoadExtensionsResult;
+} {
+  return {
+    factories: enabled ? [createSessionPriorityExtension()] : [],
+    wrapOverride: (override) => (base) => preferPiWebSessionPriorityExtension(override ? override(base) : base),
+  };
+}

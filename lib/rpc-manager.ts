@@ -27,7 +27,11 @@ import {
   preferPiWebSubagentExtension,
 } from "./subagent-extension";
 import { createScheduleExtension, preferPiWebScheduleExtension } from "./schedule-extension";
-import { createSessionPriorityExtension, preferPiWebSessionPriorityExtension } from "./session-priority-extension";
+import {
+  createSessionPriorityExtension,
+  preferPiWebSessionPriorityExtension,
+  subagentSessionPriorityLoader,
+} from "./session-priority-extension";
 import { readForkFeatures } from "./fork-features";
 import {
   listSubagentProfiles,
@@ -848,6 +852,7 @@ export async function startRpcSession(
       exactSystemPrompt: subagentExactPrompt,
     }) : undefined;
     const forkFeatures = readForkFeatures();
+    const subagentSessionPriority = subagentSessionPriorityLoader(forkFeatures.sessionPriority);
     const subagentExtensionFactories = [
       // A shared runtime has the provider already, from the parent's own load.
       ...(parentModelRuntime ? [] : [llamaCppExtension]),
@@ -857,7 +862,7 @@ export async function startRpcSession(
         : []),
       ...(skillsBinding?.loaderOptions.extensionFactories ?? []),
       // Each child sends its own x-session-id and a name from its task description.
-      ...(forkFeatures.sessionPriority ? [createSessionPriorityExtension()] : []),
+      ...subagentSessionPriority.factories,
     ];
     const subagentExtensionOptions = subagentResources
       ? subagentExtensionLoaderOptions(subagentResources, configuredPackageRoots(sessionCwd, agentDir, settingsManager))
@@ -876,9 +881,7 @@ export async function startRpcSession(
         ? {
             ...subagentExtensionOptions,
             // A child that loads extensions would load an installed pi-session package too.
-            extensionsOverride: (base) => preferPiWebSessionPriorityExtension(
-              subagentExtensionOptions?.extensionsOverride ? subagentExtensionOptions.extensionsOverride(base) : base,
-            ),
+            extensionsOverride: subagentSessionPriority.wrapOverride(subagentExtensionOptions?.extensionsOverride),
             ...skillsBinding!.loaderOptions,
             extensionFactories: subagentExtensionFactories,
             ...subagentPromptLoaderOptions({
