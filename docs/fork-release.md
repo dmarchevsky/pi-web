@@ -51,6 +51,8 @@ pi-web
 
 To update, run the same `npm install -g` again. Settings and sessions in `~/.pi/agent/` are kept.
 
+Or run `scripts/install-fork.sh`. It installs the newest release's tarball if it is newer than the installed one, then restarts the `pi-web.service` systemd user unit if it is running. `--check` only compares the versions, `--no-restart` leaves the service alone, `--force` reinstalls, and `--tag <tag>` installs a given build.
+
 Don't run `pi-web update` or `npx @agegr/pi-web@latest`: both install upstream's package from npm.
 
 ## Syncing upstream
