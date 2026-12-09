@@ -51,6 +51,8 @@ import { existsSync } from "node:fs";
 import { writeUnflushedSession } from "./session-file-write";
 import { isThinkingLevel } from "./thinking-levels";
 import { refusal } from "./errors";
+import { readForkFeatures } from "./fork-features";
+import { subagentSessionPriorityLoader } from "./session-priority-extension";
 
 interface HostSession {
   readonly inner: AgentSessionLike;
@@ -837,19 +839,25 @@ export function createSubagentController(
             codemode: codemodeEnabled,
           })
         : undefined;
+      // Each child sends its own x-session-id and a name from its task description (fork-only).
+      const sessionPriority = subagentSessionPriorityLoader(readForkFeatures().sessionPriority);
       const extensionFactories = [
         ...(codemodeExtension ? [codemodeExtension] : []),
         ...(mcp ? [...mcp.extensions, createSubagentMcpPolicyExtension(() => mcpScope)] : []),
         ...(skillsBinding.loaderOptions.extensionFactories ?? []),
+        ...sessionPriority.factories,
       ];
       if (!chatOnly) initTheme();
+      const extensionOptions = subagentExtensionLoaderOptions({ ...profile, mcp: mcpEnabled }, configuredPackageRoots(childCwd, agentDir, settingsManager));
       const services = await createAgentSessionServices({
         cwd: childCwd,
         agentDir,
         modelRuntime: parentModelRuntime,
         settingsManager,
         resourceLoaderOptions: {
-          ...subagentExtensionLoaderOptions({ ...profile, mcp: mcpEnabled }, configuredPackageRoots(childCwd, agentDir, settingsManager)),
+          ...extensionOptions,
+          // A child that loads extensions would load an installed pi-session package too.
+          extensionsOverride: sessionPriority.wrapOverride(extensionOptions.extensionsOverride),
           ...skillsBinding.loaderOptions,
           ...(extensionFactories.length > 0 ? { extensionFactories } : {}),
           ...subagentPromptLoaderOptions({
