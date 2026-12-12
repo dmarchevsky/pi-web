@@ -15,6 +15,7 @@ import { formatDuration, normalizeScheduleSpec, parseDuration, upcomingRunTimes 
 import { describeCron } from "@/lib/schedule-cron-text";
 import type { ScheduleJobView, ScheduleRun, SchedulesResponse, ScheduleSpec } from "@/lib/schedule-types";
 import type { SessionInfo } from "@/lib/types";
+import { shortenText } from "@/lib/text-cut";
 import { ModelSelector } from "./ModelSelector";
 import {
   ConfigButton,
@@ -170,7 +171,7 @@ function describeSpec(spec: ScheduleSpec): string {
 
 function sessionLabel(session: SessionInfo): string {
   const text = session.name?.trim() || session.firstMessage?.trim() || session.id;
-  return text.length > 70 ? `${text.slice(0, 70)}…` : text;
+  return shortenText(text, 70);
 }
 
 const STATUS_COLOR: Record<ScheduleRun["status"], string> = {

@@ -6,6 +6,7 @@ import {
   type LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import { errorMessage } from "./errors";
+import { shortenText } from "./text-cut";
 import { registerStartSessionTool } from "./start-session-tool";
 import {
   addSchedule,
@@ -126,7 +127,7 @@ function describeJob(job: ScheduleJob, ctx: ExtensionContext, now: number): stri
   return [
     `- ${job.id} "${job.name}" ${job.enabled ? "enabled" : "disabled"}, ${describeScheduleSpec(job.schedule)}, ${target}`,
     `  next: ${next === null ? "none" : new Date(next).toISOString()}; runs: ${job.runCount}${job.lastStatus ? `; last: ${job.lastStatus}${job.lastError ? ` (${job.lastError})` : ""}` : ""}`,
-    `  prompt: ${job.prompt.length > 200 ? `${job.prompt.slice(0, 200)}…` : job.prompt}`,
+    `  prompt: ${shortenText(job.prompt, 200)}`,
     ...(job.check ? [`  check: ${job.check}`] : []),
     ...(job.priority ? [`  priority: ${job.priority}`] : []),
   ].join("\n");

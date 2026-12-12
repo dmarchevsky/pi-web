@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { buildContextMap, calculateFitMapScale, contextCategoryColor } from "@/lib/context-usage-map";
 import { collectPreviewEntries, type ContextBreakdown, type ContextCategory, type ContextPreviewEntry } from "@/lib/context-usage-types";
 import { formatCompactCount } from "@/lib/session-stats-format";
+import { shortenText } from "@/lib/text-cut";
 
 import type { MessageKey, Translate } from "@/lib/i18n/types";
 
@@ -351,7 +352,7 @@ function PreviewEntry({ entry, single, translate, locale }: {
 }) {
   const [open, setOpen] = useState(single);
   const capped = !open && entry.text.length > PREVIEW_BODY_CHARS;
-  const body = capped ? `${entry.text.slice(0, PREVIEW_BODY_CHARS)}…` : entry.text;
+  const body = capped ? shortenText(entry.text, PREVIEW_BODY_CHARS) : entry.text;
   const reasoning = entry.invisibleReasoning;
   return (
     <div className="context-preview-entry">
