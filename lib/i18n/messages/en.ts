@@ -391,6 +391,7 @@ export const enMessages = {
   "session.priority.normal": "Normal",
   "session.priority.high": "High",
   "session.priority.top": "Top",
+  "session.forkedFrom": "Forked from",
   "session.projectSection": "Project Info",
   "session.messages": "Messages",
   "session.noUsage": "No usage yet",

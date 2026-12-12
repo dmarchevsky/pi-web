@@ -24,6 +24,10 @@ interface Props {
   onRefreshContextBreakdown: () => void;
   copiedSessionField: SessionCopyField | null;
   onCopySessionField: (field: SessionCopyField, value: string) => void;
+  /** A fork's origin session title, while that session still exists. */
+  forkedFrom?: string;
+  /** Opens the fork's origin session. */
+  onOpenForkedFrom?: () => void;
   translate: Translate;
   locale: string;
   isMobile: boolean;
@@ -90,15 +94,16 @@ export function SessionInfoPanel(props: Props) {
 }
 
 function SessionStatsSections({
-  sessionStats, selectedSession, contextUsage, copiedSessionField, onCopySessionField: handleCopySessionField, translate, locale, isMobile,
+  sessionStats, selectedSession, contextUsage, copiedSessionField, onCopySessionField: handleCopySessionField, forkedFrom, onOpenForkedFrom, translate, locale, isMobile,
 }: Props & { sessionStats: SessionStatsInfo }) {
   const totalActiveMs = sessionStats.totalActiveMs ?? 0;
   const ws = selectedSession;
-  const sessionRows = [
+  const sessionRows: { label: string; value: string; copyField: SessionCopyField | null; onOpen?: () => void }[] = [
     ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
     { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
     { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
     ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
+    ...(forkedFrom && onOpenForkedFrom ? [{ label: translate("session.forkedFrom"), value: forkedFrom, copyField: null, onOpen: onOpenForkedFrom }] : []),
   ];
   const projectRows = [
     ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
@@ -218,13 +223,19 @@ function SessionStatsSections({
         {sessionRows.map((row) => (
           <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
             <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
-            <div style={{
-              color: "var(--text-muted)",
-              minWidth: 0,
-              overflowWrap: "anywhere",
-              wordBreak: "break-word",
-              whiteSpace: "normal",
-            }}>{row.value}</div>
+            {row.onOpen ? (
+              <button type="button" className="session-info-link" onClick={row.onOpen}>
+                {row.value}
+              </button>
+            ) : (
+              <div style={{
+                color: "var(--text-muted)",
+                minWidth: 0,
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
+                whiteSpace: "normal",
+              }}>{row.value}</div>
+            )}
             <div>{row.copyField ? copyButton(row.copyField, row.value) : null}</div>
           </div>
         ))}

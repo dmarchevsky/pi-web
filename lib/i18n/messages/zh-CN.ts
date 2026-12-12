@@ -391,6 +391,7 @@ export const zhCNLocale: LocalePlugin = {
     "session.priority.normal": "普通",
     "session.priority.high": "高",
     "session.priority.top": "最高",
+    "session.forkedFrom": "分叉自",
     "session.projectSection": "项目信息",
     "session.messages": "消息",
     "session.noUsage": "暂无用量",

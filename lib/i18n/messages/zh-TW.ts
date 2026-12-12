@@ -391,6 +391,7 @@ export const zhTWLocale: LocalePlugin = {
     "session.priority.normal": "一般",
     "session.priority.high": "高",
     "session.priority.top": "最高",
+    "session.forkedFrom": "分叉自",
     "session.projectSection": "專案資訊",
     "session.messages": "訊息",
     "session.noUsage": "暫無用量",

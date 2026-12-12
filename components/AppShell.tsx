@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { OpenSessionContext } from "./open-session-context";
@@ -9,7 +10,6 @@ import { ChatWindow } from "./ChatWindow";
 import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
-import { FileViewer } from "./FileViewer";
 import { TabBar, type Tab } from "./TabBar";
 import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
@@ -17,19 +17,16 @@ import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { dropDeletedFileTabs, movedFilePath, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
 import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
-import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
-import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
+import { SettingsSectionIcon } from "./SettingsSectionIcon";
+import type { ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
-import { SystemPromptPanel } from "./SystemPromptPanel";
-import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { SessionInfoPanel, type SessionCopyField } from "./SessionInfoPanel";
 import type { ContextBreakdownState } from "./ContextUsageSection";
 import { isContextBreakdown } from "@/lib/context-usage-types";
 import { AgentMiniStrip } from "./AgentMiniStrip";
-import { AgentSessionPanel } from "./AgentSessionPanel";
-import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
+import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
+import { DebugPanelBoundary } from "./DebugPanelBoundary";
 import { SessionChatPanel } from "./SessionChatPanel";
-import { TerminalPanel } from "./TerminalPanel";
 import { newTerminalTab, nextTerminalNumber, restoreTerminalTabs, terminalTabLabel, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
 import { useTheme } from "@/hooks/useTheme";
@@ -102,6 +99,16 @@ import { claimDoneChime } from "@/lib/done-chime";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
+
+// Lazy-load default-closed heavy panels (xterm, FileViewer, Settings, Debug, etc.)
+// so the initial `/` route avoids parsing and shipping their bundles until opened.
+const FileViewer = dynamic(() => import("./FileViewer").then((mod) => mod.FileViewer), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SettingsPanel").then((mod) => mod.SettingsPanel), { ssr: false });
+const ProjectTrustDialog = dynamic(() => import("./ProjectTrustDialog").then((mod) => mod.ProjectTrustDialog), { ssr: false });
+const SystemPromptPanel = dynamic(() => import("./SystemPromptPanel").then((mod) => mod.SystemPromptPanel), { ssr: false });
+const ToolDefinitionsPanel = dynamic(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel), { ssr: false });
+const DebugPanel = dynamic(() => import("./DebugPanel").then((mod) => mod.DebugPanel), { ssr: false });
+const TerminalPanel = dynamic(() => import("./TerminalPanel").then((mod) => mod.TerminalPanel), { ssr: false });
 
 type AutoNameStatus =
   | { kind: "idle" }
@@ -2779,22 +2786,29 @@ export function AppShell() {
                   translate={translate}
                 />
               )}
-              {activeTopPanel === "session" && (
-                <SessionInfoPanel
-                  sessionStats={sessionStats}
-                  selectedSession={selectedSession}
-                  contextUsage={contextUsage}
-                  contextBreakdown={contextBreakdown}
-                  contextBreakdownOpen={contextBreakdownOpen}
-                  onToggleContextBreakdown={toggleContextBreakdown}
-                  onRefreshContextBreakdown={loadContextBreakdown}
-                  copiedSessionField={copiedSessionField}
-                  onCopySessionField={handleCopySessionField}
-                  translate={translate}
-                  locale={locale}
-                  isMobile={isMobile}
-                />
-              )}
+              {activeTopPanel === "session" && (() => {
+                // A fork links back to its origin while that session still exists.
+                const forkOriginId = selectedSession?.relation?.kind === "fork" ? selectedSession.relation.originSessionId : undefined;
+                const forkParent = forkOriginId ? sessionCatalog.find((s) => s.id === forkOriginId) : undefined;
+                return (
+                  <SessionInfoPanel
+                    sessionStats={sessionStats}
+                    selectedSession={selectedSession}
+                    contextUsage={contextUsage}
+                    contextBreakdown={contextBreakdown}
+                    contextBreakdownOpen={contextBreakdownOpen}
+                    onToggleContextBreakdown={toggleContextBreakdown}
+                    onRefreshContextBreakdown={loadContextBreakdown}
+                    copiedSessionField={copiedSessionField}
+                    onCopySessionField={handleCopySessionField}
+                    forkedFrom={forkParent ? sessionTitle(forkParent) : undefined}
+                    onOpenForkedFrom={forkParent ? () => handleSelectSession(forkParent) : undefined}
+                    translate={translate}
+                    locale={locale}
+                    isMobile={isMobile}
+                  />
+                );
+              })()}
               {activeTopPanel === "debug" && (
                 <DebugPanelBoundary fallback={translate("debug.failed")}>
                   <DebugPanel

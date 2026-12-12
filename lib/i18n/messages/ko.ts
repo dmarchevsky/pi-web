@@ -391,6 +391,7 @@ export const koLocale: LocalePlugin = {
     "session.priority.normal": "보통",
     "session.priority.high": "높음",
     "session.priority.top": "최상",
+    "session.forkedFrom": "포크 원본",
     "session.projectSection": "프로젝트 정보",
     "session.messages": "메시지",
     "session.noUsage": "아직 사용 내역 없음",
