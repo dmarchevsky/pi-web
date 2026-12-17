@@ -64,6 +64,7 @@ import type { StreamingStore } from "@/lib/streaming-message";
 import { streamRateKey } from "@/lib/stream-token-rate";
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useStepTimestamps } from "@/hooks/useStepTimestamps";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
 import type { DebugClientSession } from "@/lib/debug-types";
@@ -308,6 +309,7 @@ let composerFocusedOnPageLoad = false;
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
+  const everyStepTime = useStepTimestamps();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
 
   // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
@@ -1209,7 +1211,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 let showTimestamp = false;
                 if (msg.role === "assistant") {
                   showTimestamp = true;
-                  for (let j = idx + 1; j < messages.length; j++) {
+                  // Fork-only: the time on every step, not only the turn's last reply.
+                  for (let j = idx + 1; !everyStepTime && j < messages.length; j++) {
                     if (turnAnchors[j]) break;
                     if (messages[j].role === "assistant") { showTimestamp = false; break; }
                   }
@@ -1341,7 +1344,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     attachRef: false,
                     keyPrefix: "process",
                     messageOverride: message,
-                    showTimestamp: false,
+                    showTimestamp: everyStepTime,
                     withNotices,
                   }));
                 }
