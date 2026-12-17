@@ -50,6 +50,7 @@ export const enMessages = {
   "settings.themeZenburn": "Zenburn",
   "settings.themeSystem": "System",
   "settings.thinkingExpandedDefault": "Expand thinking blocks by default",
+  "settings.stepTimestamps": "Show a time on every step",
   "settings.chat": "Chat",
   "settings.enterSendMode": "Send key",
   "settings.enterSendModeEnter": "Enter",
