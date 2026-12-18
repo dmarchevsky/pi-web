@@ -1,6 +1,6 @@
 # Fork releases (dmarchevsky/pi-web)
 
-This fork builds its own releases with `.github/workflows/fork-release.yml`. Upstream's npm and Docker publishing (`publish.yml`) and its demo site (`demo-pages.yml`) are turned off in this fork's Actions settings.
+This fork builds its own releases with `.github/workflows/fork-release.yml`. Upstream's npm and Docker publishing (`publish.yml`), its desktop apps (`macos-app.yml`, `windows-app.yml`) and its demo site (`demo-pages.yml`) are turned off in this fork's Actions settings.
 
 ## Fork features
 
@@ -71,6 +71,10 @@ Don't push with `--tags`. Upstream's `v*` tags would match `publish.yml` if it w
 ```bash
 gh workflow disable publish.yml -R dmarchevsky/pi-web
 gh workflow disable demo-pages.yml -R dmarchevsky/pi-web
+gh workflow disable macos-app.yml -R dmarchevsky/pi-web
+gh workflow disable windows-app.yml -R dmarchevsky/pi-web
 ```
+
+The desktop app workflows (`macos-app.yml`, `windows-app.yml`, from upstream 0.23.0) build upstream's apps and attach them to a draft release whenever a `v*` tag is pushed. The fork's releases ship the npm tarball only.
 
 GitHub turns off Actions on new forks until you enable them in the repository's Actions tab.
