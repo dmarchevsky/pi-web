@@ -132,7 +132,7 @@ export function createSessionPriorityExtension(): InlineExtension {
       });
 
       pi.registerCommand(SESSION_PRIORITY_COMMAND, {
-        description: "ollamaMQ session priority: /prio [low|normal|high|top]",
+        description: "ollamaMQ session priority: /prio [background|low|normal|high|top]",
         handler: async (args, ctx) => {
           const id = ctx.sessionManager.getSessionId();
           const arg = (args ?? "").trim();
@@ -142,7 +142,7 @@ export function createSessionPriorityExtension(): InlineExtension {
           }
           const level = parsePriority(arg);
           if (!level) {
-            ctx.ui.notify("usage: /prio low|normal|high|top", "error");
+            ctx.ui.notify("usage: /prio background|low|normal|high|top", "error");
             return;
           }
           setPriority(id, level);

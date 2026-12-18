@@ -389,6 +389,7 @@ export const ruLocale: LocalePlugin = {
     "session.ollamaSection": "ollamaMQ",
     "session.priorityLabel": "Метка",
     "session.priority": "Приоритет",
+    "session.priority.background": "Фоновый",
     "session.priority.low": "Низкий",
     "session.priority.normal": "Обычный",
     "session.priority.high": "Высокий",

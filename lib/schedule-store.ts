@@ -146,7 +146,7 @@ function normalizeCheck(value: unknown): string | undefined {
 function normalizePriority(value: unknown): SessionPriority | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const level = typeof value === "string" ? parsePriority(value) : undefined;
-  if (!level) throw new ScheduleInputError("priority is low, normal, high or top");
+  if (!level) throw new ScheduleInputError("priority is background, low, normal, high or top");
   return level;
 }
 

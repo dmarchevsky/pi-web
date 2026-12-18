@@ -3,12 +3,13 @@
 // shared by the extension, the API route and tests, plus the registry of live sessions.
 
 /**
- * `low` is pi-web's own: ollamaMQ reads only `high` and `top` and treats `low` as normal, and
- * the pi-session package's `/prio` refuses it (a session set low there reads as normal).
+ * `background` and `low` are pi-web's own: ollamaMQ schedules `low` after normal work and
+ * `background` after `low`, but the pi-session package's `/prio` refuses both (a session set to
+ * either there reads as normal).
  */
-export type SessionPriority = "low" | "normal" | "high" | "top";
+export type SessionPriority = "background" | "low" | "normal" | "high" | "top";
 
-export const SESSION_PRIORITIES: readonly SessionPriority[] = ["low", "normal", "high", "top"];
+export const SESSION_PRIORITIES: readonly SessionPriority[] = ["background", "low", "normal", "high", "top"];
 
 /** The custom entry `/prio` appends; the same type the pi-session package writes. */
 export const SESSION_PRIORITY_ENTRY = "pi-session";

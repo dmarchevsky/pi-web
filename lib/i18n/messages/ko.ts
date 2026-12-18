@@ -389,6 +389,7 @@ export const koLocale: LocalePlugin = {
     "session.ollamaSection": "ollamaMQ",
     "session.priorityLabel": "레이블",
     "session.priority": "우선순위",
+    "session.priority.background": "백그라운드",
     "session.priority.low": "낮음",
     "session.priority.normal": "보통",
     "session.priority.high": "높음",

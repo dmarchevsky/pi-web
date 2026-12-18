@@ -44,7 +44,7 @@ const parameters = Type.Object({
   check: Type.Optional(Type.String({
     description: "Optional shell command run in this workspace before each run, so a run with nothing to do costs no turn. Exit 0: the run goes ahead, and what the command printed to stdout is appended to the prompt under 'Check output:'. Exit 1: nothing to do, the run is skipped. Any other exit, or 2 minutes without finishing: the run fails. It sees PI_WEB_SCHEDULE_ID, PI_WEB_SCHEDULE_NAME and PI_WEB_SCHEDULE_LAST_OK_AT (the last successful run's ISO time). On update, an empty string removes it.",
   })),
-  priority: Type.Optional(stringEnum(["low", "normal", "high", "top", "session"] as const, "ollamaMQ priority each run sets on its session before the prompt, as /prio does. session (the default) leaves the session's own level; on update it removes the job's.")),
+  priority: Type.Optional(stringEnum(["background", "low", "normal", "high", "top", "session"] as const, "ollamaMQ priority each run sets on its session before the prompt, as /prio does. session (the default) leaves the session's own level; on update it removes the job's.")),
   type: Type.Optional(stringEnum(["cron", "interval", "once"] as const, "How 'schedule' is read. Inferred when omitted: +10m or an ISO time is once, 30m/2h/1d is interval, anything else cron.")),
   schedule: Type.Optional(Type.String({
     description: "Required for add. cron: 5 fields 'min hour day month weekday' in the server's local time ('0 9 * * 1-5' = weekdays at 9:00), or 6 with seconds first. interval: a duration of at least 1m ('30m', '2h', '1d'). once: '+10m', '+2h' or an ISO time.",
@@ -63,7 +63,7 @@ type Params = {
   name?: string;
   prompt?: string;
   check?: string;
-  priority?: "low" | "normal" | "high" | "top" | "session";
+  priority?: "background" | "low" | "normal" | "high" | "top" | "session";
   type?: "cron" | "interval" | "once";
   schedule?: string;
   target?: "this_session" | "new_session";
