@@ -31,11 +31,11 @@ import { computeLiveSessionTotalActiveMs } from "./session-timing";
 import { getProjectTrustStatus } from "./project-trust";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
-import type { AgentSessionLike, ExtensionUiContextLike, ModelLike, ToolInfo } from "./pi-types";
+import type { AgentSessionLike, ExtensionUiContextLike, ModelLike, NavigateTreeOptions, ToolInfo } from "./pi-types";
 import { computeContextUsage } from "./context-usage";
 import { getSessionPriorityHandle, parsePriority } from "./session-priority";
 import { isForkFeatureEnabled } from "./fork-features";
-import type { ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
+import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
 import { hasSideMetadata } from "./side-session";
@@ -93,6 +93,11 @@ type RecalledPrompts = {
 };
 /** `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan. */
 type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined) => void;
+/** `message`: what the dialog asks, as pi's program status reports it; empty when it names nothing. */
+type AwaitingInputListener = (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => void;
+
+/** A run's dialog unanswered this long is pushed: someone at the page answers sooner. */
+const AWAITING_INPUT_PUSH_DELAY_MS = 20_000;
 
 /**
  * The extension command whose handler is running, set around pi's `prompt()` for a command.
@@ -100,14 +105,20 @@ type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefi
  * in the panel calls `release`: the prompt is handed back, so the session is idle beside the
  * card, as pi's TUI reports it, instead of running until the UI closes.
  */
-type CommandPromptScope = { wrapper: AgentSessionWrapper; command: McpCommandCandidate; release: () => void };
+type CommandPromptScope = {
+  wrapper: AgentSessionWrapper;
+  command: McpCommandCandidate;
+  release: () => void;
+  /** The command was typed while an agent run was going: its own dialogs are not that run's. */
+  duringRun: boolean;
+};
 const commandPromptScope = new AsyncLocalStorage<CommandPromptScope>();
 
 type ExtensionCommandContextActionsLike = {
   waitForIdle: () => Promise<void>;
   newSession: () => Promise<{ cancelled: boolean }>;
   fork: () => Promise<{ cancelled: boolean }>;
-  navigateTree: (targetId: string, options?: { summarize?: boolean }) => Promise<{ cancelled: boolean }>;
+  navigateTree: (targetId: string, options?: NavigateTreeOptions) => Promise<{ cancelled: boolean }>;
   switchSession: () => Promise<{ cancelled: boolean }>;
   reload: () => Promise<void>;
 };
@@ -126,6 +137,9 @@ type AgentSessionWrapperOptions = {
   exactSystemPrompt?: () => string;
   chatOnly?: boolean;
   onAgentRunComplete?: AgentRunCompleteListener;
+  /** A run parked on a dialog that nobody answered within the delay, once per request. */
+  onAwaitingInput?: AwaitingInputListener;
+  awaitingInputPushDelayMs?: number;
   suppressCompletionNotifications?: boolean;
   /** A subagent's wrapper: a run ended and nothing is left to do. */
   onDirectTurnSettled?: (aborted: boolean) => void;
@@ -261,6 +275,7 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   set_session_priority: { waitsForExtensions: true },
   extension_ui_response: { readOnly: true },
   extension_ui_input: { readOnly: true },
+  extension_ui_resize: { readOnly: true },
   custom_ui_result: { readOnly: true },
   custom_ui_message: { readOnly: true },
   fork: { copiesSession: true },
@@ -269,6 +284,14 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
 
 function commandRule(type: string): CommandRule {
   return Object.hasOwn(COMMAND_RULES, type) ? COMMAND_RULES[type] : {};
+}
+
+/**
+ * True for a command that only reads or answers the page: it appends nothing to the session
+ * file and branches from nothing, so it cannot leave another process's entries behind.
+ */
+export function isReadOnlyCommand(type: string): boolean {
+  return commandRule(type).readOnly === true;
 }
 
 export interface RpcSessionStartOptions {
@@ -380,6 +403,11 @@ export class AgentSessionWrapper {
   private readonly exactSystemPrompt?: () => string;
   private readonly chatOnly: boolean;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
+  private readonly onAwaitingInput?: AwaitingInputListener;
+  private readonly awaitingInputPushDelayMs: number;
+  // One entry per request already scheduled, kept after its timer fired (null) while the request
+  // is open: a custom UI re-sends its request on every render, and must not push again.
+  private readonly awaitingInputPushes = new Map<string, ReturnType<typeof setTimeout> | null>();
   private readonly onDirectTurnSettled?: (aborted: boolean) => void;
   private readonly suppressCompletionNotifications: boolean;
   private readonly mcpHost?: WrapperMcpHost;
@@ -461,6 +489,8 @@ export class AgentSessionWrapper {
       rememberWebCards: options.rememberWebCards === true,
     });
     this.onAgentRunComplete = options.onAgentRunComplete;
+    this.onAwaitingInput = options.onAwaitingInput;
+    this.awaitingInputPushDelayMs = options.awaitingInputPushDelayMs ?? AWAITING_INPUT_PUSH_DELAY_MS;
     this.onDirectTurnSettled = options.onDirectTurnSettled;
     this.suppressCompletionNotifications = options.suppressCompletionNotifications ?? false;
     this.mcpHost = options.mcpHost;
@@ -1227,7 +1257,7 @@ export class AgentSessionWrapper {
    */
   private async navigateTreeKeepingToolSelection(
     targetId: string,
-    options: { summarize?: boolean },
+    options: NavigateTreeOptions,
   ): Promise<{ cancelled: boolean }> {
     const activeBefore = this.inner.getActiveToolNames();
     const result = await this.inner.navigateTree(targetId, options);
@@ -1281,6 +1311,41 @@ export class AgentSessionWrapper {
     }
   }
 
+  /**
+   * A main session's run parked on a dialog until the person answers: pushed once per request
+   * if it is still unanswered after the delay, so whoever sits at the page is not alerted.
+   * Nothing else is: a command's own dialog (the person just typed it), a dialog with a timeout
+   * (it answers itself, the run goes on), a custom UI pi would not report blocked, a side chat's
+   * or subagent's.
+   */
+  private scheduleAwaitingInputPush(request: BlockingExtensionUiRequest): void {
+    if (!this.onAwaitingInput || this.suppressCompletionNotifications || !this.inner.isStreaming) return;
+    // pi runs a command typed mid-run at once, so `isStreaming` alone would count its dialog as the
+    // run's. A run the command starts itself (sendUserMessage while idle) still counts.
+    const command = commandPromptScope.getStore();
+    if (command?.wrapper === this && command.duringRun) return;
+    if (this.awaitingInputPushes.has(request.id)) return;
+    if ("expiresAt" in request && request.expiresAt !== undefined) return;
+    if (this.ui.blockedMessage(request) === undefined) return;
+    for (const [id, timer] of this.awaitingInputPushes) {
+      if (timer === null && !this.ui.pendingUiRequests.has(id)) this.awaitingInputPushes.delete(id);
+    }
+    const timer = setTimeout(() => {
+      this.awaitingInputPushes.set(request.id, null);
+      const open = this.ui.pendingUiRequests.get(request.id);
+      if (!this._alive || !open || !isBlockingExtensionUiRequest(open) || !this.isAwaitingInput()) return;
+      const message = this.ui.blockedMessage(open);
+      if (message === undefined) return;
+      try {
+        this.onAwaitingInput?.(this.sessionId, this.inner.sessionManager.getSessionName(), request.id, message);
+      } catch (error) {
+        console.error("[pi-web] awaiting-input listener failed:", error instanceof Error ? error.message : error);
+      }
+    }, this.awaitingInputPushDelayMs);
+    timer.unref?.();
+    this.awaitingInputPushes.set(request.id, timer);
+  }
+
   /** An event pi-web adds to pi's own, in the shape the browser reads (`lib/agent-events.ts`). */
   private emitPiWeb(event: PiWebAgentEvent): void {
     this.emit(event);
@@ -1314,6 +1379,7 @@ export class AgentSessionWrapper {
     ) {
       for (const release of this.blockingUiWaiters) release();
     }
+    if (event.type === "extension_ui_request" && isBlockingExtensionUiRequest(event)) this.scheduleAwaitingInputPush(event);
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -1809,6 +1875,11 @@ export class AgentSessionWrapper {
         return null;
       }
 
+      case "extension_ui_resize": {
+        this.ui.resizeCustomUi(command.id, command.columns);
+        return null;
+      }
+
       case "custom_ui_result": {
         this.ui.settleClaimedCustomUi(command.id, command.value);
         return null;
@@ -1989,7 +2060,7 @@ export class AgentSessionWrapper {
       try {
         const command = this.extensionCommandForPrompt(promptMessage);
         prompt = command
-          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, runPrompt)
+          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt, duringRun: this.inner.isStreaming }, runPrompt)
           : runPrompt();
       } catch (error) {
         finishPrompt();
@@ -2324,6 +2395,8 @@ export class AgentSessionWrapper {
     // EventSource errors and reconnects instead of staying OPEN on a dead wrapper.
     if (!this.extensionShutdownRequested) this.emitPiWeb({ type: "session_shutdown" });
     if (this.idleTimer) clearTimeout(this.idleTimer);
+    for (const timer of this.awaitingInputPushes.values()) if (timer) clearTimeout(timer);
+    this.awaitingInputPushes.clear();
     this.idleDeadlineAt = null;
     if (this.inner.isBashRunning) this.inner.abortBash();
     this.unsubscribe?.();
@@ -2466,8 +2539,14 @@ export class AgentSessionWrapper {
       },
       newSession: async () => ({ cancelled: true }),
       fork: async () => ({ cancelled: true }),
+      // Every option goes through, as pi's TUI and RPC modes pass them.
       navigateTree: (targetId, options) =>
-        this.navigateTreeKeepingToolSelection(targetId, { summarize: options?.summarize }),
+        this.navigateTreeKeepingToolSelection(targetId, {
+          summarize: options?.summarize,
+          customInstructions: options?.customInstructions,
+          replaceInstructions: options?.replaceInstructions,
+          label: options?.label,
+        }),
       switchSession: async () => ({ cancelled: true }),
       reload: async () => {
         // As pi's TUI: a command runs inside its own prompt, so the pending

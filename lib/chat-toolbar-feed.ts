@@ -28,6 +28,8 @@ export interface ChatToolbarState {
    * wrapper. State, not an action: a new one (a session switch) reloads an unfolded map.
    */
   loadContextBreakdown: (() => Promise<ContextBreakdownResponse | null>) | null;
+  /** The chat has at least one turn the phone's minimap can list. */
+  hasTurns: boolean;
 }
 
 /** What the toolbar asks of the chat. */
@@ -71,6 +73,7 @@ export const EMPTY_CHAT_TOOLBAR_STATE: ChatToolbarState = {
   sessionStats: null,
   contextUsage: null,
   loadContextBreakdown: null,
+  hasTurns: false,
 };
 
 export function createChatToolbarFeed(): ChatToolbarFeed {
