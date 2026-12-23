@@ -8,8 +8,10 @@ import { findDeferredModel, findDeferredStartupModel, rememberProviderModels } f
 import {
   createProjectCommandBashExtension,
   createProjectCommandPowerShellExtension,
+  createProjectCommandShellExtensions,
   preferUserBashExtension,
   preferUserPowerShellExtension,
+  preferUserProjectCommandExtensions,
 } from "./project-command-env";
 import { cacheSessionPath, catalogFirstMessage, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, resolveSessionPath } from "./session-reader";
 import { realPathOrResolved } from "./paths";
@@ -883,6 +885,13 @@ export async function startRpcSession(
     }) : undefined;
     const forkFeatures = readForkFeatures();
     const subagentSessionPriority = subagentSessionPriorityLoader(forkFeatures.sessionPriority);
+    const subagentProjectCommandExtensions = subagentResources && !chatOnly
+      ? createProjectCommandShellExtensions({
+          cwd: sessionCwd,
+          settings: settingsManager,
+          tools: subagentResources.tools,
+        })
+      : [];
     const subagentExtensionFactories = [
       // A shared runtime has the provider already, from the parent's own load.
       ...(parentModelRuntime ? [] : [llamaCppExtension]),
@@ -891,12 +900,19 @@ export async function startRpcSession(
         ? [...subagentMcp.extensions, createSubagentMcpPolicyExtension(() => subagentResources)]
         : []),
       ...(skillsBinding?.loaderOptions.extensionFactories ?? []),
+      ...(skillsBinding?.loaderOptions.extensionFactories ?? []),
+      ...subagentProjectCommandExtensions,
       // Each child sends its own x-session-id and a name from its task description.
       ...subagentSessionPriority.factories,
     ];
-    const subagentExtensionOptions = subagentResources
+    const subagentBaseLoaderOptions = subagentResources
       ? subagentExtensionLoaderOptions(subagentResources, configuredPackageRoots(sessionCwd, agentDir, settingsManager))
       : undefined;
+    const subagentExtensionsOverride = subagentBaseLoaderOptions && subagentProjectCommandExtensions.length > 0
+      ? (base: Parameters<typeof preferUserProjectCommandExtensions>[0]) => preferUserProjectCommandExtensions(
+          subagentBaseLoaderOptions.extensionsOverride ? subagentBaseLoaderOptions.extensionsOverride(base) : base,
+        )
+      : subagentBaseLoaderOptions?.extensionsOverride;
     const eventBus = createEventBus();
     const webPlugins = new WebPluginHost(eventBus);
     // Before any wrapper exists: an extension's footer reads the git branch as it is created.
@@ -911,9 +927,9 @@ export async function startRpcSession(
         eventBus,
         ...(subagentResources
         ? {
-            ...subagentExtensionOptions,
+            ...subagentBaseLoaderOptions,
             // A child that loads extensions would load an installed pi-session package too.
-            extensionsOverride: subagentSessionPriority.wrapOverride(subagentExtensionOptions?.extensionsOverride),
+            extensionsOverride: subagentSessionPriority.wrapOverride(subagentExtensionsOverride),
             ...skillsBinding!.loaderOptions,
             extensionFactories: subagentExtensionFactories,
             ...subagentPromptLoaderOptions({
@@ -1131,6 +1147,13 @@ export async function startRpcSession(
       ...(mcpHost ? { mcpHost } : {}),
       ...(chatOnlyExtensionModel ? { chatOnlyExtensionModel } : {}),
       sideChat: isSideChat,
+      // An extension command's ctx.newSession(): a session of its own, started as any other (#2155).
+      ...(subagentResources || isSideChat || chatOnly
+        ? {}
+        : {
+          startNewSession: async (newSessionId: string, newSessionFile: string, newOptions: RpcSessionStartOptions) =>
+            (await startRpcSession(newSessionId, newSessionFile, undefined, newOptions)).session,
+        }),
       // A subagent's or side chat's tab would say again what its parent's page said.
       ...(subagentResources || isSideChat ? {} : { startupIssues: limitStartupNotices(startupIssues) }),
       ...(switchToDeferredModel && deferredModel
