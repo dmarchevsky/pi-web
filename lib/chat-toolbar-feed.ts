@@ -1,6 +1,7 @@
 import type { ContextBreakdownResponse } from "./context-usage-types";
 import type { DebugClientSession } from "./debug-types";
 import type { SessionStatsInfo } from "./pi-types";
+import type { EntryLabels } from "./entry-labels";
 import type { ToolEntry } from "./tool-presets";
 import type { SessionTreeNode } from "./types";
 
@@ -15,6 +16,8 @@ export interface ChatContextUsage {
 export interface ChatToolbarState {
   branchTree: SessionTreeNode[];
   branchActiveLeafId: string | null;
+  /** pi's entry labels, shown on the branch rows that hold their entries. */
+  branchLabels: EntryLabels | undefined;
   /** A run, `!` command or compaction is under way: the branch navigator does not switch. */
   branchSwitchLocked: boolean;
   systemPrompt: string | null;
@@ -66,6 +69,7 @@ export interface ChatToolbarFeed {
 export const EMPTY_CHAT_TOOLBAR_STATE: ChatToolbarState = {
   branchTree: [],
   branchActiveLeafId: null,
+  branchLabels: undefined,
   branchSwitchLocked: false,
   systemPrompt: null,
   systemTools: null,
