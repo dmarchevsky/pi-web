@@ -2215,7 +2215,7 @@ export function AppShell() {
         <span style={{ display: "flex", color: badge ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
           <SettingsSectionIcon section="schedules" size={mobile ? 16 : 12} strokeWidth={2} />
         </span>
-        {!mobile && <span>{label}</span>}
+        {!mobile && <span className="top-bar-label">{label}</span>}
         {badge && renderAgentsBadge(badge, mobile)}
       </button>
     );
